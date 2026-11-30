@@ -36,17 +36,112 @@ import WidgetKit
     var settingsVisible = false
     var relayReachable = false
     var relayCheckedAt: Date?
+    private(set) var hasConnection = !TokenStore.read().isEmpty
+    private(set) var connecting = false
+    private(set) var reconnectMessage: String?
+    private(set) var hostedRelayStatus: HostedRelayStatus?
     let alertRules = AlertRulesModel()
-    var demo = ProcessInfo.processInfo.arguments.contains("--demo")
+    #if DEBUG
+    private(set) var demo = ProcessInfo.processInfo.arguments.contains("--demo")
+    #else
+    let demo = false
+    #endif
     private var task: Task<Void, Never>?
     private var generation = UUID()
     private var lastHistory = Date.distantPast
     private var lastWidget = Date.distantPast
     var isStale: Bool { reading?.isStale(after: snapshot?.staleAfter ?? 90) ?? true }
+    var isHosted: Bool { SharedConfiguration.endpoint == SharedConfiguration.hostedEndpoint }
 
     init() {
-        if demo { reading = PreviewData.reading; history = PreviewData.history }
-        else { reading = SharedConfiguration.cached }
+        if demo {
+            reading = PreviewData.reading
+            history = PreviewData.history
+        } else if hasConnection {
+            reading = SharedConfiguration.cached
+        }
+    }
+
+    func connect(_ draft: ConnectionDraft) async throws {
+        guard !connecting else { return }
+        let endpoint = try draft.endpoint
+        connecting = true
+        defer { connecting = false }
+        let previous = RelayClient()
+        if !draft.hosted { try await RelaySignIn.checkServer(endpoint) }
+        let installation = UUID().uuidString
+        let tokens = try await RelaySignIn().signIn(endpoint: endpoint, installation: installation)
+        let marker = RelayOAuth.marker(tokens.grant_id)
+        let candidate = RelayClient(endpoint: endpoint, token: tokens.access_token)
+        let verified: Snapshot
+        do {
+            verified = try await candidate.snapshot()
+            guard previous.isCurrent else { throw RelayClient.RelayError.connectionChanged }
+            try RelayOAuth.save(tokens, endpoint: endpoint, clientID: RelaySignIn.clientID)
+            try TokenStore.save(marker)
+        } catch {
+            try? TokenStore.delete(account: marker)
+            _ = try? await candidate.request("auth/revoke", method: "POST")
+            throw error
+        }
+        SharedConfiguration.clearAccountData(endpoint: previous.endpoint, token: previous.token)
+        SharedConfiguration.deviceID = installation
+        SharedConfiguration.endpoint = endpoint
+        draft.save()
+        reconnectMessage = nil
+        #if DEBUG
+        demo = false
+        #endif
+        connectionChanged()
+        applySnapshot(verified, client: RelayClient())
+        #if os(iOS)
+        WatchCompanion.shared.clearConnection()
+        if !previous.token.isEmpty { await LiveMonitor.shared.stopAll(relay: previous) }
+        #endif
+        if previous.token.hasPrefix("oauth:"), previous.token != marker {
+            _ = try? await previous.request("auth/revoke", method: "POST")
+            try? TokenStore.delete(account: previous.token)
+        }
+        await refresh(forceHistory: true)
+        if hasConnection {
+            await alertRules.refresh()
+            await NotificationManager.shared.refresh()
+        }
+    }
+
+    func signOut() async {
+        guard !connecting else { return }
+        let previous = RelayClient()
+        do {
+            try clearConnection(previous, rememberSetup: false)
+            #if os(iOS)
+            await LiveMonitor.shared.stopAll(relay: previous)
+            #endif
+            _ = try? await previous.request("auth/revoke", method: "POST")
+            if previous.token.hasPrefix("oauth:") { try? TokenStore.delete(account: previous.token) }
+            await NotificationManager.shared.refresh()
+        } catch {
+            self.error = RelaySignIn.recoveryMessage(for: error)
+        }
+    }
+
+    private func clearConnection(_ previous: RelayClient, rememberSetup: Bool) throws {
+        try TokenStore.delete(account: "bearer-token")
+        SharedConfiguration.clearAccountData(endpoint: previous.endpoint, token: previous.token)
+        if rememberSetup {
+            ConnectionDraft(endpoint: previous.endpoint).save()
+        } else {
+            SharedConfiguration.clearSavedConnection()
+            ConnectionDraft.resetOnboarding()
+            reconnectMessage = nil
+            showSettings = false
+            settingsSection = nil
+            hours = 1
+        }
+        #if os(iOS)
+        WatchCompanion.shared.clearConnection()
+        #endif
+        connectionChanged()
     }
     func start() {
         guard task == nil else { return }
@@ -59,10 +154,12 @@ import WidgetKit
         }
     }
     func refresh(forceHistory: Bool = false) async {
-        if demo { return }
-        guard !refreshing else { return }
+        if demo {
+            if let reading { history = PreviewData.history(hours: hours, endingAt: reading.observedAt) }
+            return
+        }
+        guard hasConnection, !refreshing else { return }
         let id = generation
-        let ams = selectedAMS
         let range = hours
         refreshing = true
         defer { if generation == id { refreshing = false } }
@@ -72,13 +169,22 @@ import WidgetKit
             let data = try await client.snapshot()
             guard generation == id && client.isCurrent else { return }
             snapshotReceived = true
-            relayReachable = true
-            relayCheckedAt = .now
-            snapshot = data
-            reading = data.readings.first { $0.amsID == selectedAMS }
-            SharedConfiguration.cacheReading(reading, endpoint: client.endpoint, token: client.token)
-            SharedConfiguration.amsID = selectedAMS
-            if forceHistory || Date.now.timeIntervalSince(lastHistory) > 30 {
+            let previousAMS = selectedAMS
+            applySnapshot(data, client: client)
+            let ams = selectedAMS
+            if isHosted {
+                do {
+                    let status = try await client.hostedRelayStatus()
+                    guard generation == id && client.isCurrent else { return }
+                    hostedRelayStatus = status
+                } catch RelayClient.RelayError.http(401) {
+                    throw RelayClient.RelayError.http(401)
+                } catch {
+                    guard generation == id && client.isCurrent else { return }
+                    hostedRelayStatus = nil
+                }
+            }
+            if forceHistory || previousAMS != ams || Date.now.timeIntervalSince(lastHistory) > 30 {
                 let loaded = try await client.history(amsID: ams, hours: range)
                 guard generation == id && client.isCurrent else { return }
                 guard ams == selectedAMS && range == hours else { return }
@@ -96,19 +202,49 @@ import WidgetKit
             #endif
         } catch {
             guard generation == id && client.isCurrent else { return }
+            if (error as? RelayClient.RelayError) == .http(401) {
+                do {
+                    try clearConnection(client, rememberSetup: true)
+                    if client.token.hasPrefix("oauth:") { try? TokenStore.delete(account: client.token) }
+                    reconnectMessage = "Your connection has expired or was revoked. Sign in again to reconnect."
+                    #if os(iOS)
+                    await LiveMonitor.shared.stopAll(relay: client)
+                    #endif
+                    return
+                } catch {
+                    self.error = error.localizedDescription
+                    return
+                }
+            }
             if !snapshotReceived { relayReachable = false; relayCheckedAt = .now }
-            self.error = error.localizedDescription
+            self.error = RelaySignIn.recoveryMessage(for: error)
         }
     }
+
+    private func applySnapshot(_ data: Snapshot, client: RelayClient) {
+        relayReachable = true
+        relayCheckedAt = .now
+        snapshot = data
+        if let current = data.readings.first(where: { $0.amsID == selectedAMS }) ?? data.readings.first {
+            if reading?.amsID != current.amsID { history = []; lastHistory = .distantPast }
+            reading = current
+            selectedAMS = current.amsID
+            SharedConfiguration.cacheReading(current, endpoint: client.endpoint, token: client.token)
+            SharedConfiguration.amsID = selectedAMS
+        }
+    }
+
     func connectionChanged() {
         generation = UUID()
         refreshing = false
+        hasConnection = !TokenStore.read().isEmpty
         selectedAMS = SharedConfiguration.amsID
         alertRules.connectionChanged()
         NotificationManager.shared.connectionChanged()
         WidgetCenter.shared.reloadAllTimelines()
         snapshot = nil; reading = nil; history = []; error = nil
         relayReachable = false; relayCheckedAt = nil
+        hostedRelayStatus = nil
         lastHistory = .distantPast; lastWidget = .distantPast
     }
 }

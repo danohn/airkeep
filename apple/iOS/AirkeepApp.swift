@@ -7,7 +7,7 @@ import UserNotifications
     @State private var model = MonitorModel()
     var body: some Scene {
         WindowGroup {
-            DashboardView(model: model)
+            AirkeepWindow(model: model)
                 .onOpenURL { _ in Task { await model.refresh(forceHistory: true) } }
                 .task { WatchCompanion.shared.activate() }
                 #if DEBUG
@@ -31,6 +31,7 @@ import UserNotifications
             _ = try await RelayClient(endpoint: endpoint, token: token).snapshot()
             try TokenStore.save(token)
             SharedConfiguration.endpoint = endpoint
+            model.connectionChanged()
             await model.refresh(forceHistory: true)
         } catch {
             model.error = "Development connection setup failed: \(error.localizedDescription)"

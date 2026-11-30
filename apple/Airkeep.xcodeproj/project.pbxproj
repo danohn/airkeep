@@ -34,6 +34,7 @@
 		3281FCC5DEBBC1521F2FBF7B /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70CA9BF577566983215A154 /* NotificationManager.swift */; };
 		32894D6A4CA762C6909655A6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A02EF0AD4536477E1014CE3C /* PrivacyInfo.xcprivacy */; };
 		33426E8C20AFAC14EAD90B7A /* MonitorAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDD62B603226DF5B13DCA4C4 /* MonitorAttributes.swift */; };
+		348AC46D0DFA5645528196C1 /* ConnectionDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A372A94F1472264767B80B2 /* ConnectionDraft.swift */; };
 		3694931692FCAF83467BB771 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1DB4886A3FDF55872BBD78 /* Models.swift */; };
 		3A107BB1FDF88E14830A10B2 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70CA9BF577566983215A154 /* NotificationManager.swift */; };
 		3B3843D0E67110337DACC4D7 /* NotificationManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D10A3EFF857880D1098814 /* NotificationManagerTests.swift */; };
@@ -44,9 +45,11 @@
 		4CE2495A51E5242FC3568344 /* AirkeepWidgets-iOS.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F752477F37DF85FEDB5E38B0 /* AirkeepWidgets-iOS.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5171D8BA731E378BEF23766E /* Configuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38C2728CA3712EAC2D51E16B /* Configuration.swift */; };
 		525831603F0C3895E5829F44 /* RelayClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D023DF191CDF108295056FBE /* RelayClient.swift */; };
+		5281E1B6FC3E84E382689393 /* OnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 639487286ADFA03D65BD7D45 /* OnboardingTests.swift */; };
 		54B5DED6E56EDD93C00A67C2 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1DB4886A3FDF55872BBD78 /* Models.swift */; };
 		5DFFB7CCA76E42995714C6CF /* MonitorLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0BCBD863DB6989FF82B0F16 /* MonitorLiveActivity.swift */; };
 		5E870AA5FBE6F98EE4D019AF /* MenuBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C44A5EEEC49510E3B55E58A /* MenuBarView.swift */; };
+		5E9A824F682E035B8C74CCC4 /* ConnectionDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A372A94F1472264767B80B2 /* ConnectionDraft.swift */; };
 		5EE349F194D450ACFD3054AB /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = F4EE0E1C731B0FD7391C3141 /* AppIcon.icon */; };
 		5FBB2537C08E9C4997958531 /* RelayOAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4EB3A47078335B4D7A2A461 /* RelayOAuth.swift */; };
 		612333A0C672C6B50DEB5C5A /* AirkeepWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35C254892B1B824E5858C2C2 /* AirkeepWatchApp.swift */; };
@@ -105,6 +108,7 @@
 		D0BB92A5D6513CCA2DA82595 /* RelayClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D023DF191CDF108295056FBE /* RelayClient.swift */; };
 		D0FAA7683F3CA92986C3869C /* AirkeepApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ACB387FEA818091E3036031 /* AirkeepApp.swift */; };
 		D14BEA204C1D977A293107A4 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E70CA9BF577566983215A154 /* NotificationManager.swift */; };
+		D1CC520CF9A93F90169CC740 /* ConnectionDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A372A94F1472264767B80B2 /* ConnectionDraft.swift */; };
 		D2B7025E0DF50694C50E14C0 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 540CBBB611F0AB4052AD53B3 /* SettingsView.swift */; };
 		D81727B61D7627D6CF38F16D /* WatchState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50832CB4F4F2814A275B53FC /* WatchState.swift */; };
 		D8794EA62CF40441F0A23443 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40A00CA41C906188F9CC4A80 /* DashboardView.swift */; };
@@ -235,9 +239,11 @@
 		50832CB4F4F2814A275B53FC /* WatchState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchState.swift; sourceTree = "<group>"; };
 		540CBBB611F0AB4052AD53B3 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		5BC8D82B6B407FD7C9A6890A /* WatchWidgetIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWidgetIntent.swift; sourceTree = "<group>"; };
+		639487286ADFA03D65BD7D45 /* OnboardingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingTests.swift; sourceTree = "<group>"; };
 		65E844DCA12EF3149EB7A6A0 /* WatchRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRelay.swift; sourceTree = "<group>"; };
 		6982B2505016558F4B918A21 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		78357A924B65198BDC69A5CD /* AlertsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertsView.swift; sourceTree = "<group>"; };
+		7A372A94F1472264767B80B2 /* ConnectionDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionDraft.swift; sourceTree = "<group>"; };
 		7CB08CB4762C382960E2505C /* RelaySignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelaySignIn.swift; sourceTree = "<group>"; };
 		9510B7600328346F6089C8B4 /* WatchCompanionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchCompanionTests.swift; sourceTree = "<group>"; };
 		965831A6AC0B33D725EAECE7 /* WatchBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBridge.swift; sourceTree = "<group>"; };
@@ -324,6 +330,7 @@
 				30AEEA8F381CAE2C1C4138C9 /* AlertRulesModel.swift */,
 				78357A924B65198BDC69A5CD /* AlertsView.swift */,
 				9FFF9C4333814393241E70DD /* ChartView.swift */,
+				7A372A94F1472264767B80B2 /* ConnectionDraft.swift */,
 				DEC6B8778F752D0D723E8BD3 /* ConnectionView.swift */,
 				40A00CA41C906188F9CC4A80 /* DashboardView.swift */,
 				B40BE96C78C2C605CF2CD60A /* LiveActivitiesView.swift */,
@@ -419,6 +426,7 @@
 				4FD30FD0343CB9A40A50A4A3 /* AlertRulesModelTests.swift */,
 				2D6997A7B93579466D71E1DB /* LiveActivityTimingTests.swift */,
 				44D10A3EFF857880D1098814 /* NotificationManagerTests.swift */,
+				639487286ADFA03D65BD7D45 /* OnboardingTests.swift */,
 				9510B7600328346F6089C8B4 /* WatchCompanionTests.swift */,
 			);
 			path = Tests;
@@ -682,11 +690,13 @@
 				9151929EB12D45A8F87DC76F /* AlertRulesModel.swift in Sources */,
 				2CC34FA2FDAE1FD5568C62B9 /* AlertRulesModelTests.swift in Sources */,
 				CA3AF025A6D9C61C52E11A43 /* Configuration.swift in Sources */,
+				348AC46D0DFA5645528196C1 /* ConnectionDraft.swift in Sources */,
 				0D26FF65F53D56B23B57CBFC /* LiveActivityTiming.swift in Sources */,
 				29B8EE242EC8889C2AA74821 /* LiveActivityTimingTests.swift in Sources */,
 				AF2245DBB26349BEC9F6DDFD /* Models.swift in Sources */,
 				D14BEA204C1D977A293107A4 /* NotificationManager.swift in Sources */,
 				3B3843D0E67110337DACC4D7 /* NotificationManagerTests.swift in Sources */,
+				5281E1B6FC3E84E382689393 /* OnboardingTests.swift in Sources */,
 				E3E959B7D3C071BE50FB1D77 /* RelayClient.swift in Sources */,
 				73D2BED72E474BA678DBA592 /* RelayOAuth.swift in Sources */,
 				290E18CBEE3125277018DE19 /* WatchCompanionTests.swift in Sources */,
@@ -724,6 +734,7 @@
 				C4908F84E187E2BDAF4BE551 /* AlertsView.swift in Sources */,
 				E0F9F47A4F67F166FC5B1F28 /* ChartView.swift in Sources */,
 				4269188CB494DBF1A20A087C /* Configuration.swift in Sources */,
+				D1CC520CF9A93F90169CC740 /* ConnectionDraft.swift in Sources */,
 				A70BEECFA2A696A1BE6E38AB /* ConnectionView.swift in Sources */,
 				D8794EA62CF40441F0A23443 /* DashboardView.swift in Sources */,
 				70814F42111627E14BA3E986 /* LiveActivitiesView.swift in Sources */,
@@ -788,6 +799,7 @@
 				93BCFEAF510BFC5B8AB4CC5F /* AlertsView.swift in Sources */,
 				9BE769DC95C87B2419D64865 /* ChartView.swift in Sources */,
 				0DB7AC7728C71C978556B5FF /* Configuration.swift in Sources */,
+				5E9A824F682E035B8C74CCC4 /* ConnectionDraft.swift in Sources */,
 				F2EEB742A39F982AB362145D /* ConnectionView.swift in Sources */,
 				2C923CC9B5BEE58E82946505 /* DashboardView.swift in Sources */,
 				99A257587A7E83C66A4EC227 /* LiveActivitiesView.swift in Sources */,

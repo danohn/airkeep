@@ -3,6 +3,7 @@ import argparse
 import json
 import logging
 import math
+import re
 import time
 from uuid import uuid4
 
@@ -96,17 +97,20 @@ def health(store, now):
     return summary
 
 
+def review_reading(now, minute=0):
+    return {
+        'eventID': uuid4(), 'replay': minute != 0, 'amsID': '0',
+        'humidity': round(35 + 5*math.sin((now-minute*60)/840), 1),
+        'temperature': 24.0, 'rawIndex': 2, 'observedAt': now-minute*60,
+    }
+
+
 def demo(store):
     user = random_token()
     username = 'review-' + uuid4().hex[:12] + '@example.invalid'
     password = random_token()
     now = time.time()
-    observations = [
-        {'eventID': uuid4(), 'replay': minute != 0, 'amsID': '0',
-         'humidity': round(35 + 5*math.sin(minute/14), 1),
-         'temperature': 24.0, 'rawIndex': 2, 'observedAt': now - minute*60}
-        for minute in range(90, -1, -1)
-    ]
+    observations = [review_reading(now, minute) for minute in range(90, -1, -1)]
     with store.transaction():
         store.execute("INSERT INTO accounts(id,username,hash,role) VALUES(?,?,?,'member')",
                       (user, username, PASSWORD.hash(password)))
@@ -115,12 +119,25 @@ def demo(store):
     return {'email': username, 'password': password, 'accountID': user}
 
 
+def refresh_review(store, user):
+    with store.transaction():
+        account = member_account(store, user)
+        if account['disabled'] or not re.fullmatch(r'review-[0-9a-f]{12}@example\.invalid', account['username']):
+            raise HTTPException(409, 'An active seeded App Review account is required.')
+        rows = store.rows('SELECT hash FROM relay_credentials WHERE "user"=? AND revoked=0', (user,))
+        if len(rows) != 1:
+            raise HTTPException(409, 'The App Review account must have one active relay.')
+        save_batch(store, rows[0]['hash'], Batch(printerConnected=True, readings=[review_reading(time.time())]))
+
+
 def main():
     logging.basicConfig(level=logging.INFO, format='%(message)s')
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('health')
     commands.add_parser('seed-review')
+    refresh = commands.add_parser('refresh-review')
+    refresh.add_argument('account_id')
     commands.add_parser('deletion-ledger')
     suspend = commands.add_parser('suspend')
     suspend.add_argument('account_id')
@@ -135,6 +152,9 @@ def main():
             print(json.dumps(health(store, time.time())))
         elif arguments.command == 'seed-review':
             print(json.dumps(demo(store)))
+        elif arguments.command == 'refresh-review':
+            refresh_review(store, arguments.account_id)
+            print(json.dumps({'accountID': arguments.account_id, 'refreshed': True}))
         elif arguments.command == 'deletion-ledger':
             rows = store.rows('SELECT account_id,deleted_at FROM account_deletions ORDER BY deleted_at,account_id')
             print(json.dumps([dict(row) for row in rows]))

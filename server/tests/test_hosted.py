@@ -15,6 +15,7 @@ import pytest
 from accounts import OAuth, PASSWORD
 from config import Settings
 from domain import NamedAlertInput
+from hosted_admin import demo, refresh_review
 from hosted_ingest import Batch, enroll_relay, relay_status, save_batch
 from postgres import PostgresStore
 
@@ -104,6 +105,26 @@ def test_heartbeat_does_not_refresh_sensor_and_reenrollment_revokes_old_token(st
     with pytest.raises(HTTPException) as error:
         save_batch(store, key, Batch(printerConnected=True))
     assert error.value.status_code == 401
+
+
+def test_review_refresh_uses_ingest_and_only_accepts_seeded_accounts(store, users):
+    account = demo(store)
+    user = account['accountID']
+    try:
+        with store.tenant(user):
+            before = store.readings()[0].observedAt
+        refresh_review(store, user)
+        with store.tenant(user):
+            assert relay_status(store)['status'] == 'connected'
+            assert store.readings()[0].observedAt > before
+            assert len(store.history('0', time.time()-7200)) >= 90
+        with pytest.raises(HTTPException, match='active seeded App Review account'):
+            refresh_review(store, users[0])
+        with store.tenant(users[0]):
+            assert relay_status(store)['status'] == 'unpaired'
+    finally:
+        store.purge_tenant(user)
+        store.execute('DELETE FROM accounts WHERE id=?', (user,))
 
 
 def test_small_clock_skew_preserves_live_observation_time(store, users):

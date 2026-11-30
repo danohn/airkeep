@@ -9,8 +9,23 @@ struct MenuBarView: View {
             HStack {
                 AirkeepWordmark(size: 22)
                 Spacer()
-                AirkeepActionButton(kind: .settings) { openSettings(); NSApplication.shared.activate() }
+                if model.hasConnection {
+                    AirkeepActionButton(kind: .settings) { openSettings(); NSApplication.shared.activate() }
+                }
             }
+            if model.hasConnection || model.demo {
+                readings
+            } else {
+                Button("Finish setup") { openDashboard() }
+                .buttonStyle(.glass).frame(maxWidth: .infinity)
+                Button("Quit") { NSApplication.shared.terminate(nil) }.buttonStyle(.plain)
+            }
+        }.padding(20).frame(width: 280).background(AirkeepTheme.background)
+            .foregroundStyle(AirkeepTheme.ivory).tint(AirkeepTheme.amber).preferredColorScheme(.dark)
+            .task { if model.hasConnection { model.start() } }
+    }
+
+    @ViewBuilder private var readings: some View {
             HStack {
                 Text("P2S / \(model.reading?.amsName ?? "AMS")").font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -32,9 +47,6 @@ struct MenuBarView: View {
                 Spacer()
                 Button("Quit") { NSApplication.shared.terminate(nil) }
             }.font(.caption).buttonStyle(.plain).foregroundStyle(.secondary)
-        }.padding(20).frame(width: 280).background(AirkeepTheme.background)
-            .foregroundStyle(AirkeepTheme.ivory).tint(AirkeepTheme.amber).preferredColorScheme(.dark)
-            .task { model.start() }
     }
 
     private func openDashboard() {

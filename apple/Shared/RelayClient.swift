@@ -35,6 +35,10 @@ struct RelayClient: Sendable {
         return (data, http)
     }
     func snapshot() async throws -> Snapshot { try JSONDecoder().decode(Snapshot.self, from: await request("v1/snapshot")) }
+    func hostedRelayStatus() async throws -> HostedRelayStatus {
+        struct Status: Decodable { var status: HostedRelayStatus }
+        return try JSONDecoder().decode(Status.self, from: await request("v1/relay")).status
+    }
     func history(amsID: String, hours: Int) async throws -> [Reading] {
         let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=?+#"))
         let query = amsID.addingPercentEncoding(withAllowedCharacters: allowed) ?? "0"
@@ -108,4 +112,13 @@ struct RelayClient: Sendable {
             }
         }
     }
+}
+
+enum HostedRelayStatus: String, Decodable {
+    case unpaired
+    case offline = "relay_offline"
+    case printerDisconnected = "printer_disconnected"
+    case waitingForAMS = "waiting_for_ams"
+    case stale = "stale_readings"
+    case connected
 }

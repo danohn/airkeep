@@ -23,7 +23,7 @@ The default identifiers are:
 2. Enable the matching shared Keychain access group, such as `$(AppIdentifierPrefix)io.airkeep.shared`, on all targets.
 3. Provision the push entitlements used by the iOS, Mac and Watch apps and the Watch widget extension. Set the relay's iOS, Mac and Watch topics to the corresponding app bundle IDs. [Watch widget push setup](web-dashboard.md#watch-widget-updates) covers its separate key configuration.
 4. Build and run with automatic signing on a device. An unsigned simulator build checks compilation and UI, but cannot verify device Keychain or APNs entitlements.
-5. In Settings → Relay, enter the relay URL and sign in with your username and password. Add a humidity widget through the system gallery and edit it to choose the AMS. The first AMS has ID `0`.
+5. In the Airkeep window, choose **Use Airkeep Hosted** or **Connect to my own server**. For a self-hosted server, enter its HTTPS hostname or IP address and optional port. Sign in through the system browser session, then follow any printer setup instructions Airkeep shows. Add a humidity widget through the system gallery and edit it to choose the AMS. The first AMS has ID `0`.
 6. In Settings → Notifications, enable Receive alerts on this device. In Settings → Humidity alerts, save and enable your rules. Debug builds register for sandbox APNs, and Release builds use production. The relay follows each registration's environment.
 7. In Settings → Live Activities on iPhone, choose Start Live Activity while a fresh reading is available. Check the eight-hour session's end time and End Live Activity action. A supporting iPhone can show the Dynamic Island views. Other supported iPhones use the Lock Screen.
 
