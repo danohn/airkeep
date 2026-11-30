@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { VerificationCodeField } from "./AccountSecurity";
+import { VerificationCodeField, type SecurityMethods } from "./AccountSecurity";
 
 export const hostedAccountPaths = ["/signup", "/signup/complete", "/forgot-password", "/reset-password"];
 
@@ -51,7 +51,9 @@ export function HostedAccountFlow({ publicSignup = false }: { publicSignup?: boo
   return <main className="login"><form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
     <img src="/brand/mark.svg" alt="" />
     <h1>{done ? "Your password is set" : completion ? "Set your password" : reset ? "Reset your password" : "Create your Airkeep account"}</h1>
-    {done ? <><p>Sign in to connect your printer and view your AMS.</p><a className="primary" href="/">Sign in</a></> : completion ? <>
+    {done ? <><p>Sign in to connect your printer and view your AMS.</p>
+      {!reset && <p>If you’re setting up the Airkeep app, return to it and choose Sign in.</p>}
+      <a className="primary" href="/">Sign in on the web</a></> : completion ? <>
       {token ? <>
         <p>{reset ? "Choose a new password. Your connected apps will be signed out." : "Your email link verifies your address when you set your password."}</p>
         <label htmlFor="hosted-password">New password</label>
@@ -112,4 +114,29 @@ export function DeleteHostedAccount({ signedOut, totpEnabled = false }: { signed
     </form> : <button onClick={() => setExpanded(true)}>Delete my account</button>}
     {error && <p className="error" role="alert">{error}</p>}
   </section>;
+}
+
+export function HostedAccountDeletionPage({ signedOut }: { signedOut: () => void }) {
+  const [security, setSecurity] = useState<SecurityMethods | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [deleted, setDeleted] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setError("");
+    api<SecurityMethods>("/auth/security").then((value) => {
+      if (active) setSecurity(value);
+    }).catch((e: Error) => {
+      if (active) setError(e.message);
+    });
+    return () => { active = false; };
+  }, [attempt]);
+  return <main className="login"><div className="account-settings">
+    {deleted ? <><h1>Account deleted</h1><p>You can return to the Airkeep app.</p>
+      <button onClick={signedOut}>Return to Airkeep on the web</button></> :
+      security ? <DeleteHostedAccount totpEnabled={security.totp_enabled} signedOut={() => setDeleted(true)} /> :
+        error ? <><p className="error" role="alert">{error}</p>
+          <button onClick={() => setAttempt(attempt + 1)}>Retry</button></> : <p role="status">Checking account…</p>}
+    {!deleted && <p><a href="/account">Back to your account</a></p>}
+  </div></main>;
 }

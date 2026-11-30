@@ -202,6 +202,9 @@ struct DeviceNotificationsView: View {
 struct RelaySettingsView: View {
     var model: MonitorModel
     @State private var editConnection = false
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
     private var notifications: NotificationManager { .shared }
     var body: some View {
         Form {
@@ -218,30 +221,15 @@ struct RelaySettingsView: View {
                     Link("Add Printer", destination: url)
                 }
                 Button("Edit connection") { editConnection = true }.disabled(model.demo)
-                if TokenStore.read().hasPrefix("oauth:") {
+                if model.hasConnection {
                     Button("Sign out", role: .destructive) {
                         Task {
-                            let relay = RelayClient()
-                            // Clear local state even if the relay is unreachable.
-                            do {
-                                SharedConfiguration.clearAccountData(endpoint: relay.endpoint)
-                                try TokenStore.delete(account: "bearer-token")
-                                model.connectionChanged()
-                                #if os(iOS)
-                                WatchCompanion.shared.clearConnection()
-                                await LiveMonitor.shared.stopAll(relay: relay)
-                                #endif
-                                let bearer = relay.token.hasPrefix("oauth:")
-                                    ? try? await RelayOAuth.access(endpoint: relay.endpoint, marker: relay.token) : relay.token
-                                try TokenStore.delete(account: relay.token)
-                                await model.alertRules.refresh()
-                                await notifications.refresh()
-                                if let bearer {
-                                    _ = try? await RelayClient(endpoint: relay.endpoint, token: bearer).request("auth/revoke", method: "POST")
-                                }
-                            } catch { model.error = error.localizedDescription }
+                            await model.signOut()
+                            #if os(macOS)
+                            if !model.hasConnection { openWindow(id: "dashboard"); NSApplication.shared.activate() }
+                            #endif
                         }
-                    }
+                    }.disabled(model.connecting)
                 }
                 Button("Check connection") { Task { await model.refresh(forceHistory: true); await notifications.refresh() } }
                     .disabled(model.demo || model.refreshing)
@@ -259,9 +247,9 @@ struct RelaySettingsView: View {
             WatchCompanionSettings(amsID: model.selectedAMS, demo: model.demo)
             #endif
             Section("Privacy") {
-                if SharedConfiguration.endpoint == SharedConfiguration.hostedEndpoint,
-                   let url = URL(string: SharedConfiguration.hostedEndpoint + "/account") {
-                    Link("Manage or delete account", destination: url)
+                if model.hasConnection, model.isHosted,
+                   let url = URL(string: SharedConfiguration.hostedEndpoint + "/account/delete") {
+                    Link("Delete account", destination: url)
                 }
                 Text("Airkeep keeps your sign-in in Keychain.")
                     .font(.caption).foregroundStyle(.secondary)

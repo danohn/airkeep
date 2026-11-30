@@ -77,12 +77,16 @@ enum PreviewData {
         Reading(amsID: "0", humidity: 24, temperature: 31.6, rawIndex: 3, observedAt: Date.now.timeIntervalSince1970)
     }
     static var history: [Reading] {
-        let now = Date.now.timeIntervalSince1970
+        history(hours: 1)
+    }
+
+    static func history(hours: Int, endingAt now: Double = Date.now.timeIntervalSince1970) -> [Reading] {
         var result: [Reading] = []
         for index in 0..<120 {
-            let wave = sin(Double(index) / 7.0) * 1.1
-            let detail = sin(Double(index) / 2.1) * 0.4
-            let at = now - Double(119 - index) * 30.0
+            let elapsed = Double(119 - index) * Double(hours) * 3600 / 119
+            let wave = sin(-elapsed / 420) * 1.1
+            let detail = sin(-elapsed / 126) * 0.4
+            let at = now - elapsed
             result.append(Reading(amsID: "0", humidity: 24.0 + wave + detail,
                                   temperature: 31.6, rawIndex: 3, observedAt: at))
         }

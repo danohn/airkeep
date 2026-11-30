@@ -52,16 +52,17 @@ enum SharedConfiguration {
     static func saveReceiveAlertsIntent(_ enabled: Bool, endpoint: String) {
         defaults.set(enabled, forKey: "receiveAlerts.\(accountKey(endpoint: endpoint))")
     }
-    static func clearAccountData(endpoint: String) {
-        defaults.removeObject(forKey: "cachedReading.\(accountKey(endpoint: endpoint))")
-        defaults.removeObject(forKey: "amsID.\(accountKey(endpoint: endpoint))")
+    static func clearAccountData(endpoint: String, token: String = TokenStore.read()) {
+        let key = accountKey(endpoint: endpoint, token: token)
+        defaults.removeObject(forKey: "cachedReading.\(key)")
+        defaults.removeObject(forKey: "amsID.\(key)")
         // Remove unscoped data from releases predating account isolation.
         defaults.removeObject(forKey: "cachedReading")
         defaults.removeObject(forKey: "amsID")
         defaults.removeObject(forKey: "alertRules.\(endpoint)")
         defaults.removeObject(forKey: "receiveAlerts.\(endpoint)")
-        defaults.removeObject(forKey: "alertRules.\(accountKey(endpoint: endpoint))")
-        defaults.removeObject(forKey: "receiveAlerts.\(accountKey(endpoint: endpoint))")
+        defaults.removeObject(forKey: "alertRules.\(key)")
+        defaults.removeObject(forKey: "receiveAlerts.\(key)")
     }
     static var cached: Reading? {
         get {

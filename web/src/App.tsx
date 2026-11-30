@@ -37,7 +37,7 @@ import type {
 } from "./api";
 import { AccountLogin, AccountSettings, beginDashboardSignIn, startOIDC } from "./AccountAuth";
 import { clearLegacyBrowserCredentials, finishDashboardAuthorization, type Account } from "./auth";
-import { HostedAccountFlow, hostedAccountPaths } from "./HostedAccounts";
+import { HostedAccountDeletionPage, HostedAccountFlow, hostedAccountPaths } from "./HostedAccounts";
 import { HostedAdmin, hostedAdminPath } from "./HostedAdmin";
 import { HostedSetup } from "./HostedSetup";
 import { DevicePairing } from "./DevicePairing";
@@ -159,8 +159,9 @@ export function App() {
     }
   };
   const publicAccountFlow = session?.hosted && hostedAccountPaths.includes(location.pathname);
+  const accountDeletion = session?.hosted && location.pathname === "/account/delete";
   useEffect(() => {
-    if (!session?.authenticated || publicAccountFlow) return;
+    if (!session?.authenticated || publicAccountFlow || accountDeletion) return;
     let active = true;
     const load = async () => {
       if (document.hidden) return;
@@ -206,7 +207,7 @@ export function App() {
       document.removeEventListener("visibilitychange", load);
       window.removeEventListener("focus", load);
     };
-  }, [session?.authenticated, session?.account?.id, session?.account?.role, publicAccountFlow]);
+  }, [session?.authenticated, session?.account?.id, session?.account?.role, publicAccountFlow, accountDeletion]);
   const enabledAlerts = rules.filter((rule) => rule.enabled).length;
   const reading = snapshot?.readings.find((r) => r.amsID === ams);
   const stale =
@@ -262,6 +263,7 @@ export function App() {
     return oauth ? <DevicePairing /> :
       <main className="login"><p>Set up an Airkeep account to pair your display. <a href="/">Back to Airkeep</a></p></main>;
   }
+  if (accountDeletion) return <HostedAccountDeletionPage signedOut={loggedOut} />;
   return (
     <div className="shell" key={session.account?.id ?? "local"}>
       <aside className="sidebar">

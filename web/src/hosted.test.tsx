@@ -46,3 +46,24 @@ it("shows hosted sign-in again when the OAuth callback has expired", async () =>
   await screen.findByText("Start sign-in again.");
   expect(screen.getByLabelText("Email address")).toBeTruthy();
 });
+
+it("opens the hosted deletion form directly and confirms deletion", async () => {
+  history.replaceState(null, "", "/account/delete");
+  request.mockImplementation(async (path) => {
+    if (path === "/auth/session") return { authenticated: true, configured: true, mode: "oauth", hosted: true };
+    if (path === "/auth/security") return { totp_enabled: true };
+    return {};
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Delete my account" }));
+  fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "a disposable password" } });
+  fireEvent.change(screen.getByLabelText("Authenticator or recovery code"), { target: { value: "123456" } });
+  fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
+  fireEvent.click(screen.getByRole("button", { name: "Permanently delete account" }));
+  await screen.findByRole("heading", { name: "Account deleted" });
+  expect(request).toHaveBeenCalledWith("/auth/account", {
+    method: "DELETE",
+    body: JSON.stringify({ password: "a disposable password", confirmation: "DELETE", verification_code: "123456" }),
+  });
+  expect(request).not.toHaveBeenCalledWith("/v1/snapshot");
+});

@@ -57,7 +57,7 @@ open apple/Airkeep.xcodeproj
 
 Set your team and bundle prefix in `Local.xcconfig`, then select `Airkeep-iOS`, `Airkeep-macOS` or `Airkeep-watchOS`. The iOS app includes the Watch companion. [Apple setup](docs/apple-setup.md) covers signing, shared storage, push entitlements and project regeneration with XcodeGen.
 
-In Settings → Relay, enter `https://dashboard.airkeep.io` for hosted Airkeep or your own relay's HTTPS URL, then sign in. Credentials are stored in Keychain. For a UI preview, launch with `--demo`.
+On first launch, choose **Use Airkeep Hosted** or **Connect to my own server**. Hosted sign-in opens directly. For a self-hosted server, enter its HTTPS hostname or IP address and optional port. Manage your connection in **Settings → Relay**.
 
 ### Connect Apple Watch
 

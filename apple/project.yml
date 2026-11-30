@@ -115,6 +115,7 @@ targets:
       - WatchShared
       - App/NotificationManager.swift
       - App/AlertRulesModel.swift
+      - App/ConnectionDraft.swift
       - Shared/Configuration.swift
       - Shared/Models.swift
       - Shared/LiveActivityTiming.swift

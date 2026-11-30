@@ -59,7 +59,7 @@ describe("display pairing sign-in return", () => {
 describe("hosted account deep links", () => {
   afterEach(() => history.replaceState(null, "", "/"));
 
-  it.each(["/account", "/setup"])("returns to %s after browser sign-in", async (path) => {
+  it.each(["/account", "/account/delete", "/setup"])("returns to %s after browser sign-in", async (path) => {
     history.replaceState(null, "", path);
     const auth = await import("./auth");
     const authorization = await auth.dashboardAuthorization();
