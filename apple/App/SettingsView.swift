@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var selection: MonitorModel.SettingsSection? = .alerts
     @State private var path: [MonitorModel.SettingsSection] = []
     #if os(macOS)
+    @Environment(\.dismissWindow) private var dismissWindow
     @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
     #endif
@@ -50,6 +51,11 @@ struct SettingsView: View {
             if let section = model.settingsSection { selection = section; path = [section] }
         }
         .onDisappear { model.settingsVisible = false }
+        #if os(macOS)
+        .onChange(of: model.hasConnection) { wasConnected, isConnected in
+            if wasConnected && !isConnected { dismissWindow() }
+        }
+        #endif
         .onChange(of: model.settingsSection) { _, section in
             if let section { selection = section; path = [section] }
         }

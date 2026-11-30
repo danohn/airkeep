@@ -60,7 +60,7 @@ struct ConnectionView: View {
                                 #endif
                             if let endpoint = try? draft.endpoint {
                                 Text(endpoint).font(.footnote.monospaced()).foregroundStyle(AirkeepTheme.secondary)
-                                    .textSelection(.enabled).accessibilityLabel("Server address \(endpoint)")
+                                    .textSelection(.enabled)
                             }
                         }
                     }
