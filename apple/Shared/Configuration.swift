@@ -15,6 +15,10 @@ enum SharedConfiguration {
         get { defaults.string(forKey: "relayURL") ?? hostedEndpoint }
         set { defaults.set(newValue, forKey: "relayURL") }
     }
+    static func clearSavedConnection() {
+        defaults.removeObject(forKey: "relayURL")
+        defaults.removeObject(forKey: "deviceID")
+    }
     // Credential identity separates accounts that sign in at the same relay origin.
     static func accountKey(endpoint: String, token: String = TokenStore.read()) -> String {
         SHA256.hash(data: Data("\(endpoint)\n\(token)".utf8)).map { String(format: "%02x", $0) }.joined()

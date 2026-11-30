@@ -11,8 +11,8 @@ struct ConnectionView: View {
     init(model: MonitorModel, onboarding: Bool = false) {
         self.model = model
         self.onboarding = onboarding
-        _draft = State(initialValue: onboarding ? .saved : ConnectionDraft(endpoint: SharedConfiguration.endpoint))
-        _choosing = State(initialValue: onboarding && !model.onboardingCompleted && !ConnectionDraft.hasSavedChoice)
+        _draft = State(initialValue: onboarding ? .saved() : ConnectionDraft(endpoint: SharedConfiguration.endpoint))
+        _choosing = State(initialValue: onboarding)
     }
 
     var body: some View {
@@ -27,6 +27,9 @@ struct ConnectionView: View {
                     Text("How do you want to connect?").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     Text("See humidity and temperature inside your Bambu Lab P2S’s AMS, and get alerts when humidity stays high.")
                         .foregroundStyle(AirkeepTheme.secondary)
+                    if let message = model.reconnectMessage {
+                        Text(message).foregroundStyle(AirkeepTheme.amber)
+                    }
                     choice("Use Airkeep Hosted", detail: "Sign in or create an account", symbol: "cloud", hosted: true)
                     choice("Connect to my own server", detail: "Use the Airkeep server you run yourself.", symbol: "server.rack", hosted: false)
                 } else {

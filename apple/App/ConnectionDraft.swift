@@ -13,8 +13,7 @@ struct ConnectionDraft: Equatable {
         port = url?.port.map(String.init) ?? ""
     }
 
-    static var saved: Self {
-        let defaults = UserDefaults.standard
+    static func saved(from defaults: UserDefaults = .standard) -> Self {
         var draft = Self(endpoint: SharedConfiguration.endpoint)
         if let hosted = defaults.object(forKey: "onboardingHosted") as? Bool {
             draft.hosted = hosted
@@ -24,14 +23,17 @@ struct ConnectionDraft: Equatable {
         return draft
     }
 
-    static var hasSavedChoice: Bool {
-        UserDefaults.standard.object(forKey: "onboardingHosted") != nil
+    static func resetOnboarding(in defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: "onboardingCompleted")
+        defaults.removeObject(forKey: "onboardingHosted")
+        defaults.removeObject(forKey: "onboardingHost")
+        defaults.removeObject(forKey: "onboardingPort")
     }
 
-    func save() {
-        UserDefaults.standard.set(hosted, forKey: "onboardingHosted")
-        UserDefaults.standard.set(host, forKey: "onboardingHost")
-        UserDefaults.standard.set(port, forKey: "onboardingPort")
+    func save(to defaults: UserDefaults = .standard) {
+        defaults.set(hosted, forKey: "onboardingHosted")
+        defaults.set(host, forKey: "onboardingHost")
+        defaults.set(port, forKey: "onboardingPort")
     }
 
     var endpoint: String {

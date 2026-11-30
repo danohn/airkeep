@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 struct OnboardingTests {
@@ -35,6 +36,25 @@ struct OnboardingTests {
         draft.host = "unused.example.com"
         draft.port = "8443"
         #expect(try draft.endpoint == SharedConfiguration.hostedEndpoint)
+    }
+
+    @Test(arguments: ["https://dashboard.airkeep.io", "https://airkeep.local:8443"])
+    func signOutForgetsSavedModeAndAddressAfterRelaunch(endpoint: String) throws {
+        let suite = "AirkeepOnboardingTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "unrelatedSetting")
+
+        let draft = ConnectionDraft(endpoint: endpoint)
+        draft.save(to: defaults)
+        defaults.set(true, forKey: "onboardingCompleted")
+        #expect(ConnectionDraft.saved(from: defaults) == draft)
+
+        ConnectionDraft.resetOnboarding(in: defaults)
+
+        let relaunchedDefaults = try #require(UserDefaults(suiteName: suite))
+        let persisted = try #require(relaunchedDefaults.persistentDomain(forName: suite))
+        #expect(Set(persisted.keys) == ["unrelatedSetting"])
     }
 
     @Test(arguments: [1, 6, 24])

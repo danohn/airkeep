@@ -37,7 +37,6 @@ import WidgetKit
     var relayReachable = false
     var relayCheckedAt: Date?
     private(set) var hasConnection = !TokenStore.read().isEmpty
-    private(set) var onboardingCompleted = UserDefaults.standard.bool(forKey: "onboardingCompleted")
     private(set) var connecting = false
     private(set) var reconnectMessage: String?
     private(set) var hostedRelayStatus: HostedRelayStatus?
@@ -55,18 +54,12 @@ import WidgetKit
     var isHosted: Bool { SharedConfiguration.endpoint == SharedConfiguration.hostedEndpoint }
 
     init() {
-        if hasConnection { completeOnboarding() }
         if demo {
             reading = PreviewData.reading
             history = PreviewData.history
         } else if hasConnection {
             reading = SharedConfiguration.cached
         }
-    }
-
-    private func completeOnboarding() {
-        onboardingCompleted = true
-        UserDefaults.standard.set(true, forKey: "onboardingCompleted")
     }
 
     func connect(_ draft: ConnectionDraft) async throws {
@@ -95,7 +88,6 @@ import WidgetKit
         SharedConfiguration.deviceID = installation
         SharedConfiguration.endpoint = endpoint
         draft.save()
-        completeOnboarding()
         reconnectMessage = nil
         #if DEBUG
         demo = false
@@ -121,7 +113,7 @@ import WidgetKit
         guard !connecting else { return }
         let previous = RelayClient()
         do {
-            try clearConnection(previous)
+            try clearConnection(previous, rememberSetup: false)
             #if os(iOS)
             await LiveMonitor.shared.stopAll(relay: previous)
             #endif
@@ -133,10 +125,19 @@ import WidgetKit
         }
     }
 
-    private func clearConnection(_ previous: RelayClient) throws {
+    private func clearConnection(_ previous: RelayClient, rememberSetup: Bool) throws {
         try TokenStore.delete(account: "bearer-token")
         SharedConfiguration.clearAccountData(endpoint: previous.endpoint, token: previous.token)
-        ConnectionDraft(endpoint: previous.endpoint).save()
+        if rememberSetup {
+            ConnectionDraft(endpoint: previous.endpoint).save()
+        } else {
+            SharedConfiguration.clearSavedConnection()
+            ConnectionDraft.resetOnboarding()
+            reconnectMessage = nil
+            showSettings = false
+            settingsSection = nil
+            hours = 1
+        }
         #if os(iOS)
         WatchCompanion.shared.clearConnection()
         #endif
@@ -203,7 +204,7 @@ import WidgetKit
             guard generation == id && client.isCurrent else { return }
             if (error as? RelayClient.RelayError) == .http(401) {
                 do {
-                    try clearConnection(client)
+                    try clearConnection(client, rememberSetup: true)
                     if client.token.hasPrefix("oauth:") { try? TokenStore.delete(account: client.token) }
                     reconnectMessage = "Your connection has expired or was revoked. Sign in again to reconnect."
                     #if os(iOS)
@@ -237,7 +238,6 @@ import WidgetKit
         generation = UUID()
         refreshing = false
         hasConnection = !TokenStore.read().isEmpty
-        if hasConnection { completeOnboarding() }
         selectedAMS = SharedConfiguration.amsID
         alertRules.connectionChanged()
         NotificationManager.shared.connectionChanged()
