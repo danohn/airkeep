@@ -85,6 +85,6 @@ The tests cover queue persistence, 24-hour pruning, sample throttling, event ord
 
 ## Publish to PyPI
 
-Configure the [PyPI Trusted Publisher](https://pypi.org/manage/account/publishing/) for project `airkeep`, owner `danohn`, repository `airkeep`, workflow `publish-agent.yml`, and environment `pypi`. Use a pending publisher before the first release. Configure the GitHub `pypi` environment to accept release tags matching `agent-v*`.
+Configure the [PyPI Trusted Publisher](https://pypi.org/manage/account/publishing/) for project `airkeep`, owner `danohn`, repository `airkeep`, workflow `publish-agent.yml`, and environment `pypi`. Configure the GitHub `pypi` environment to allow shared version tags matching `v[0-9]*.[0-9]*.[0-9]*`.
 
-Update the version in `agent/pyproject.toml`, then regenerate the agent and server lockfiles. Push a matching tag such as `agent-v0.1.0` to publish the wheel and source distribution. The workflow tests the agent and checks the tag against the package version before publishing. [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
+Update the agent with the coordinated repository version and regenerate the agent and server lockfiles. Push the shared tag, such as `v0.5.4`, to start publication of the wheel and source distribution. The workflow checks that the tag is on `main` and matches the repository and package versions, then tests the agent before publishing. [Coordinated release instructions](../docs/apple-release.md#publish-a-coordinated-release) · [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)

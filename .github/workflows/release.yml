@@ -1,6 +1,24 @@
 name: Publish Airkeep release
 
 on:
+  workflow_call:
+    inputs:
+      build_number:
+        required: true
+        type: string
+    secrets:
+      APP_STORE_CONNECT_KEY_ID:
+        required: false
+      APP_STORE_CONNECT_ISSUER_ID:
+        required: false
+      APP_STORE_CONNECT_KEY_BASE64:
+        required: false
+      APPLE_DEVELOPER_ID_CERTIFICATE_BASE64:
+        required: false
+      APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_DEVELOPER_ID_PROFILES_BASE64:
+        required: false
   workflow_dispatch:
     inputs:
       build_number:

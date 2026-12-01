@@ -14,6 +14,10 @@ def read(path):
     return (ROOT / path).read_text(encoding="utf-8")
 
 
+def locked_versions(packages, name, source):
+    return [package["version"] for package in packages if package["name"] == name and package["source"] == source]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", help="Require this release tag to match the source version.")
@@ -23,12 +27,16 @@ def main():
         parser.error(f"Expected a stable X.Y.Z version in .bumpversion.toml, found {version!r}")
 
     project = tomllib.loads(read("server/pyproject.toml"))["project"]
+    agent = tomllib.loads(read("agent/pyproject.toml"))["project"]
+    agent_lock = tomllib.loads(read("agent/uv.lock"))["package"]
     relay_lock = tomllib.loads(read("server/uv.lock"))["package"]
     web_lock = json.loads(read("web/package-lock.json"))
     versions = {
         "server/pyproject.toml": [project["version"]],
-        "server/uv.lock": [package["version"] for package in relay_lock
-                           if package["name"] == project["name"] and package["source"] == {"virtual": "."}],
+        "server/uv.lock (relay)": locked_versions(relay_lock, project["name"], {"virtual": "."}),
+        "server/uv.lock (agent)": locked_versions(relay_lock, agent["name"], {"directory": "../agent"}),
+        "agent/pyproject.toml": [agent["version"]],
+        "agent/uv.lock": locked_versions(agent_lock, agent["name"], {"editable": "."}),
         "server/app.py": re.findall(r'FastAPI\([^\n]*\bversion="([^"]+)"', read("server/app.py")),
         "web/package.json": [json.loads(read("web/package.json"))["version"]],
         "web/package-lock.json": [web_lock["version"], web_lock["packages"][""]["version"]],

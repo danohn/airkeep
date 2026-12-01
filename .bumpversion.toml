@@ -1,10 +1,15 @@
 [tool.bumpversion]
-current_version = "0.5.3"
+current_version = "0.5.4"
 commit = false
 tag = false
 
 [[tool.bumpversion.files]]
 filename = "server/pyproject.toml"
+search = 'version = "{current_version}"'
+replace = 'version = "{new_version}"'
+
+[[tool.bumpversion.files]]
+filename = "agent/pyproject.toml"
 search = 'version = "{current_version}"'
 replace = 'version = "{new_version}"'
 
