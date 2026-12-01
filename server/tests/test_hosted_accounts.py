@@ -133,15 +133,20 @@ def test_signup_code_continues_the_original_native_pkce_session(hosted, client, 
 
 
 @pytest.mark.asyncio
-async def test_signup_email_sends_the_code_without_a_link_and_rejects_expired_codes(hosted):
+async def test_signup_email_sends_the_code_without_a_link_and_rejects_expired_codes(hosted, monkeypatch):
     service, request = hosted
+    monkeypatch.setattr('hosted_accounts.secrets.randbelow', lambda _: 4723)
     challenge = service.request_signup_code(SignupCodeRequest(email='new@example.test'), request)['challenge']
     token = token_for(service)
 
     def deliver(request):
         content = json.loads(request.content)['content']
-        assert token[-6:] in content['text'] and token[-6:] in content['html']
-        assert token not in content['text'] and 'href=' not in content['html']
+        assert content['subject'] == 'Your Airkeep verification code'
+        assert '004723' in content['text'].splitlines()
+        assert '<strong>004723</strong>' in content['html']
+        assert 'expires in 10 minutes' in content['text'] and 'expires in 10 minutes' in content['html']
+        assert token not in content['text'] and token not in content['html']
+        assert 'href=' not in content['html'] and '<img' not in content['html']
         return httpx.Response(202, json={'operationId': 'signup_test'})
 
     service.client = httpx.AsyncClient(transport=httpx.MockTransport(deliver))
@@ -213,6 +218,11 @@ async def test_twilio_retry_accept_scrubbing_and_operation_poll(hosted):
         assert row['state'] == 'accepted' and row['sealed_secret'] is None
         assert row['operation_id'] == 'comms_operation_test'
         assert str(seen[1].url) == 'https://comms.twilio.com/v1/Emails'
+        content = json.loads(seen[1].content)['content']
+        link = f'{ORIGIN}/signup/complete#token={token}'
+        assert content['subject'] == 'Verify your Airkeep email'
+        assert link in content['text'].splitlines()
+        assert f'href="{link}"' in content['html']
         service.store.execute('UPDATE hosted_email_outbox SET next_attempt=0')
         await service.tick()
         assert service.store.rows('SELECT state FROM hosted_email_outbox')[0]['state'] == 'sent'
