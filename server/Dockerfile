@@ -1,4 +1,4 @@
-FROM python:3.14-slim-bookworm AS builder
+FROM python:3.15-slim-bookworm AS builder
 RUN pip install --no-cache-dir uv==0.11.15
 ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1
 WORKDIR /app
@@ -7,7 +7,7 @@ COPY agent/pyproject.toml agent/README.md agent/LICENSE /agent/
 COPY agent/src /agent/src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-install-project --no-editable
 
-FROM python:3.14-slim-bookworm
+FROM python:3.15-slim-bookworm
 LABEL org.opencontainers.image.title="Airkeep relay" \
       org.opencontainers.image.source="https://github.com/danohn/airkeep" \
       org.opencontainers.image.description="Bambu AMS telemetry, history, alerts and Apple push relay"
