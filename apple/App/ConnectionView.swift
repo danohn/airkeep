@@ -41,7 +41,7 @@ struct ConnectionView: View {
                         .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     if draft.hosted {
                         Text("Sign in with your Airkeep account. To connect a new printer, you’ll need a computer running the Airkeep agent on your printer’s network.")
-                        Text("New to Airkeep? Choose Create an account in the sign-in window. After you verify your email, return here to sign in.")
+                        Text("New to Airkeep? Choose Create an account in the sign-in window. Enter the code we email you, then choose a password.")
                             .foregroundStyle(AirkeepTheme.secondary)
                     } else {
                         Text("Enter the address of your Airkeep server. This device needs to be able to reach it and trust its HTTPS certificate.")

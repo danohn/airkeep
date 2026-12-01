@@ -4,7 +4,7 @@ import { api } from "./api";
 import { dashboardAuthorization, type Account } from "./auth";
 import { SecuritySettings, VerificationCodeField, canUsePasskeys, type SecurityMethods } from "./AccountSecurity";
 import { OIDCSettings } from "./OIDCSettings";
-import { DeleteHostedAccount } from "./HostedAccounts";
+import { DeleteHostedAccount, HostedSignup } from "./HostedAccounts";
 
 export async function beginDashboardSignIn() {
   const fields = await dashboardAuthorization();
@@ -38,6 +38,7 @@ export function AccountLogin({ native = false, invite = false, configured = true
   const [provider, setProvider] = useState("");
   const [hostedMode, setHostedMode] = useState(hosted);
   const [signupOpen, setSignupOpen] = useState(publicSignup);
+  const [creatingAccount, setCreatingAccount] = useState(false);
   const [passkeys, setPasskeys] = useState(false);
   const [message, setMessage] = useState(() => new URLSearchParams(location.search).get("sso_error") ?? "");
   const [busy, setBusy] = useState(false);
@@ -98,6 +99,10 @@ export function AccountLogin({ native = false, invite = false, configured = true
     } finally {
       setBusy(false);
     }
+  }
+  if (creatingAccount) {
+    return <HostedSignup initialEmail={username} transaction={transaction || undefined}
+      onRedirect={redirectToCallback} onBack={() => setCreatingAccount(false)} />;
   }
   return <div className="login"><form onSubmit={async (event) => {
     event.preventDefault();
@@ -168,7 +173,12 @@ export function AccountLogin({ native = false, invite = false, configured = true
       <button type="button" disabled={busy} onClick={() => void signInWithOIDC()}>
         Sign in with {oidcLabel || provider}
       </button>}
-    {hostedMode && !invite && !needsCode && <>{signupOpen && <a href="/signup">Create an account</a>}<a href="/forgot-password">Forgot password?</a></>}
+    {hostedMode && !invite && !needsCode && <>
+      {signupOpen && (native
+        ? <button type="button" disabled={busy} onClick={() => setCreatingAccount(true)}>Create an account</button>
+        : <a href="/signup">Create an account</a>)}
+      <a href="/forgot-password">Forgot password?</a>
+    </>}
     {invite && !invitation && <p>Open the original invitation link to try again.</p>}
     {(message || error) && <p className="error" role="alert">{message || error}</p>}
   </form></div>;

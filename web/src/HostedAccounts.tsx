@@ -5,6 +5,103 @@ import { VerificationCodeField, type SecurityMethods } from "./AccountSecurity";
 export const hostedAccountPaths = ["/signup", "/signup/complete", "/forgot-password", "/reset-password"];
 
 export function HostedAccountFlow({ publicSignup = false }: { publicSignup?: boolean }) {
+  if (location.pathname === "/signup" && publicSignup) return <HostedSignup />;
+  return <HostedLinkFlow publicSignup={publicSignup} />;
+}
+
+export function HostedSignup({ initialEmail = "", transaction, onRedirect, onBack }: {
+  initialEmail?: string;
+  transaction?: string;
+  onRedirect?: (redirect: string) => void;
+  onBack?: () => void;
+}) {
+  const [email, setEmail] = useState(initialEmail);
+  const [challenge, setChallenge] = useState("");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+
+  async function sendCode() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api<{ challenge: string }>("/auth/signup/code", {
+        method: "POST", body: JSON.stringify({ email, challenge: challenge || undefined, transaction }),
+      });
+      setChallenge(result.challenge);
+      setCode("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function finishSignup() {
+    setBusy(true);
+    setError("");
+    try {
+      if (password !== confirm) throw new Error("The passwords do not match.");
+      const { redirect } = await api<{ redirect?: string }>("/auth/signup/code/complete", {
+        method: "POST", body: JSON.stringify({ challenge, code, password }),
+      });
+      setCode("");
+      setPassword("");
+      setConfirm("");
+      setDone(true);
+      if (redirect) onRedirect?.(redirect);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const back = onBack
+    ? !done && <button type="button" disabled={busy} onClick={onBack}>Back to sign-in</button>
+    : <a className={done ? "primary" : undefined} href="/">{done ? "Sign in" : "Back to sign-in"}</a>;
+
+  return <main className="login"><form onSubmit={(event) => {
+    event.preventDefault();
+    void (challenge ? finishSignup() : sendCode());
+  }}>
+    <img src="/brand/mark.svg" alt="" />
+    <h1>{done ? "Your account is ready" : "Create your Airkeep account"}</h1>
+    {done ? <p>{onBack ? "Close this window and choose Sign in in the Airkeep app." : "Sign in to connect your printer and view your AMS."}</p> : challenge ? <>
+      <p>Check <strong>{email}</strong> for a six-digit code, then choose a password.</p>
+      <VerificationCodeField id="signup-code" label="Email verification code" value={code} onChange={setCode} digits autoFocus />
+      <label htmlFor="signup-password">New password</label>
+      <input id="signup-password" type="password" autoComplete="new-password" minLength={12} maxLength={1024}
+        required value={password} onChange={(e) => setPassword(e.target.value)} />
+      <label htmlFor="signup-confirm">Confirm password</label>
+      <input id="signup-confirm" type="password" autoComplete="new-password" minLength={12} maxLength={1024}
+        required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+      <button className="primary" disabled={busy}>Verify and create account</button>
+      <button type="button" disabled={busy} onClick={() => void sendCode()}>Resend code</button>
+      <button type="button" disabled={busy} onClick={() => {
+        setChallenge("");
+        setCode("");
+        setPassword("");
+        setConfirm("");
+        setError("");
+      }}>Change email address</button>
+    </> : <>
+      <p>We’ll email you a code to verify your address.</p>
+      <label htmlFor="hosted-email">Email address</label>
+      <input id="hosted-email" type="email" autoComplete="email" required maxLength={254}
+        value={email} onChange={(e) => setEmail(e.target.value)} />
+      <button className="primary" disabled={busy}>Email verification code</button>
+    </>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {back}
+    <a href="https://airkeep.io/privacy/">Privacy notice</a>
+  </form></main>;
+}
+
+function HostedLinkFlow({ publicSignup }: { publicSignup: boolean }) {
   const reset = location.pathname === "/forgot-password" || location.pathname === "/reset-password";
   const completion = location.pathname === "/signup/complete" || location.pathname === "/reset-password";
   const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token") ?? "");
@@ -40,7 +137,7 @@ export function HostedAccountFlow({ publicSignup = false }: { publicSignup?: boo
         setConfirm("");
         setDone(true);
       } else {
-        await api(reset ? "/auth/password/forgot" : sent ? "/auth/signup/resend" : "/auth/signup", {
+        await api("/auth/password/forgot", {
           method: "POST", body: JSON.stringify({ email }),
         });
         setSent(true);
@@ -50,7 +147,7 @@ export function HostedAccountFlow({ publicSignup = false }: { publicSignup?: boo
   }
   return <main className="login"><form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
     <img src="/brand/mark.svg" alt="" />
-    <h1>{done ? "Your password is set" : completion ? "Set your password" : reset ? "Reset your password" : "Create your Airkeep account"}</h1>
+    <h1>{done ? "Your password is set" : completion ? "Set your password" : "Reset your password"}</h1>
     {done ? <><p>Sign in to connect your printer and view your AMS.</p>
       {!reset && <p>If you’re setting up the Airkeep app, return to it and choose Sign in.</p>}
       <a className="primary" href="/">Sign in on the web</a></> : completion ? <>
@@ -68,11 +165,11 @@ export function HostedAccountFlow({ publicSignup = false }: { publicSignup?: boo
         ? <a href={reset ? "/forgot-password" : "/signup"}>Request a fresh email link</a>
         : <p>Ask the Airkeep administrator for a fresh invitation if this link has expired.</p>}
     </> : <>
-      <p>{sent ? "If this email address can receive an Airkeep link, check your inbox shortly." : reset ? "We’ll email a link to set a new password." : "Verify your email address, then choose a password."}</p>
+      <p>{sent ? "If this email address can receive an Airkeep link, check your inbox shortly." : "We’ll email a link to set a new password."}</p>
       <label htmlFor="hosted-email">Email address</label>
       <input id="hosted-email" type="email" autoComplete="email" required maxLength={254}
         value={email} onChange={(e) => setEmail(e.target.value)} />
-      <button className="primary" disabled={busy}>{sent ? "Resend email" : reset ? "Email reset link" : "Email verification link"}</button>
+      <button className="primary" disabled={busy}>{sent ? "Resend email" : "Email reset link"}</button>
     </>}
     {error && <p className="error" role="alert">{error}</p>}
     {!done && <a href="/">Back to sign-in</a>}

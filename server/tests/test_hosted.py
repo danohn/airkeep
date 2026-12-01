@@ -538,6 +538,45 @@ def test_hosted_admin_email_links_reuse_quotas_and_audit_without_secrets(store, 
         store.execute('DELETE FROM hosted_account_links WHERE email=?', (email,))
 
 
+def test_distinct_signup_codes_cannot_create_the_same_account_concurrently(store, monkeypatch):
+    from accounts import digest
+    from app import create_app
+    from cryptography.fernet import Fernet
+
+    monkeypatch.setenv('AIRKEEP_EMAIL_LINK_KEY', Fernet.generate_key().decode())
+    monkeypatch.setenv('AIRKEEP_TWILIO_API_KEY', 'test-key')
+    monkeypatch.setenv('AIRKEEP_TWILIO_API_SECRET', 'test-secret')
+    monkeypatch.setenv('AIRKEEP_EMAIL_FROM', 'noreply@example.com')
+    settings = Settings(deployment='hosted', database_url=URL, jwt_signing_key='x'*64,
+                        web_origin=ORIGIN, public_signup=True, mqtt_enabled=False, _env_file=None)
+    app = create_app(settings)
+    email = f'{uuid4()}@example.com'
+    outbox_ids = []
+    try:
+        with TestClient(app, base_url=ORIGIN, headers={'Origin': ORIGIN}) as client:
+            signup_bodies = []
+            for _ in range(2):
+                issued = client.post('/auth/signup/code', json={'email': email})
+                assert issued.status_code == 200
+                challenge = issued.json()['challenge']
+                mail = store.rows('''SELECT o.id,o.sealed_secret FROM hosted_email_outbox o
+                    JOIN hosted_account_links l ON l.hash=o.link_hash WHERE l.signup_challenge=?''',
+                    (digest(challenge),))[0]
+                outbox_ids.append(mail['id'])
+                code = app.state.hosted_accounts.cipher.decrypt(mail['sealed_secret'].encode()).decode()[-6:]
+                signup_bodies.append({'challenge': challenge, 'code': code, 'password': 'a long signup password'})
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                completed = list(pool.map(lambda body: client.post('/auth/signup/code/complete', json=body), signup_bodies))
+            assert sorted(result.status_code for result in completed) == [200, 400]
+            assert len(store.rows('SELECT * FROM accounts WHERE username=?', (email,))) == 1
+            assert not store.rows('SELECT * FROM hosted_account_links WHERE email=?', (email,))
+    finally:
+        store.execute('DELETE FROM hosted_account_links WHERE email=?', (email,))
+        store.execute('DELETE FROM accounts WHERE username=?', (email,))
+        for outbox_id in outbox_ids:
+            store.execute('DELETE FROM hosted_email_outbox WHERE id=?', (outbox_id,))
+
+
 def test_hosted_account_deletion_requires_and_removes_authenticator(store, users, monkeypatch):
     from app import create_app
     from cryptography.fernet import Fernet

@@ -48,7 +48,7 @@ Recreate API and worker after editing settings. Use this command to close signup
 
 Before enabling production signup for the web release, verify the following on staging with controlled accounts and email.
 
-1. Temporarily set `AIRKEEP_PUBLIC_SIGNUP=true` on staging. Complete email verification, sign-in and password reset. Check a reused or expired link fails, an unknown address gives the same reset response, and a reset revokes existing app and relay access. Close staging signup after testing.
+1. Temporarily set `AIRKEEP_PUBLIC_SIGNUP=true` on staging. Complete email-code signup, sign-in and password reset. Check that expired or reused signup codes and reset links fail, an unknown address gives the same reset response, and a reset revokes existing app and relay access. Close staging signup after testing.
 2. Enroll a LAN agent and verify the live snapshot and replayed history. Confirm two accounts with the same AMS ID have separate readings and rules. Verify hosted Admin access, tenant selection, suspension, reactivation, invitations, and email resets.
 3. Delete a disposable account from `/account`. Confirm sign-in and all prior grants fail, `python hosted_admin.py deletion-ledger` in the API container shows the deletion entry, and an isolated restore of a backup from before deletion removes the account and its data when supplied the latest ledger.
 4. Verify encrypted backups, 30-day expiration, and a completed isolated restore. Confirm the public privacy notice and support contact match the live account and data deletion paths.
