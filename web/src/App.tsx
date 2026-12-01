@@ -36,6 +36,7 @@ import type {
   Snapshot,
 } from "./api";
 import { AccountLogin, AccountSettings, beginDashboardSignIn, startOIDC } from "./AccountAuth";
+import { AuthHeading } from "./AuthHeading";
 import { clearLegacyBrowserCredentials, finishDashboardAuthorization, type Account } from "./auth";
 import { HostedAccountDeletionPage, HostedAccountFlow, hostedAccountPaths } from "./HostedAccounts";
 import { HostedAdmin, hostedAdminPath } from "./HostedAdmin";
@@ -497,8 +498,9 @@ function Login({
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
   return (
-    <div className="login">
+    <main className="auth">
       <form
+        className="auth-card"
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
@@ -517,28 +519,30 @@ function Login({
           }
         }}
       >
-        <img src="/brand/mark.svg" alt="" />
-        <h1>Airkeep</h1>
-        <p>Sign in to your relay.</p>
+        <AuthHeading title="Sign in">Enter your relay’s browser password.</AuthHeading>
         {session?.configured === false ? (
           <div className="notice">
             Set up a browser password on your relay to get started.
           </div>
         ) : (
           <>
-            <label htmlFor="password">Password</label>
-            <input
-              autoFocus
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-            <button className="primary" disabled={busy || !session}>
-              {busy ? "Signing in…" : "Sign in"}
-            </button>
+            <div className="auth-fields">
+              <label htmlFor="password">Password</label>
+              <input
+                autoFocus
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
+            <div className="auth-actions">
+              <button className="primary" disabled={busy || !session}>
+                {busy ? "Signing in…" : "Sign in"}
+              </button>
+            </div>
           </>
         )}
         {(message || error) && (
@@ -547,7 +551,7 @@ function Login({
           </p>
         )}
       </form>
-    </div>
+    </main>
   );
 }
 
