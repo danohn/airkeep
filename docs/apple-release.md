@@ -46,9 +46,34 @@ The workflow uses OpenID Connect for GitHub attestations. Repository settings an
 
 ## Publish a coordinated release
 
-1. Merge the coordinated version bump to `main` and push one `vX.Y.Z` tag at that commit. The tag starts the container image builds and the PyPI package workflow.
-2. After the relay and dashboard images are published, **Container images** calls **Publish Airkeep release**. That workflow verifies the image digests against the tagged commit and builds the ESP32 firmware and universal Developer ID DMG. The direct Mac build uses the container workflow's run number.
-3. The workflow checks the firmware and DMG checksums and verifies the attestation for the final stapled DMG before uploading the assets to the shared GitHub release. It publishes the release after all uploads succeed, then dispatches the web installer deployment.
+### Prepare the version bump
+
+From the repository root on a clean release branch based on `main`, run the version bump and regenerate the lockfiles and Xcode project. Use `patch`, `minor`, or `major` for the intended increment. This example bumps `0.5.4` to `0.5.5`.
+
+```sh
+uvx bump-my-version==1.8.1 bump patch
+uv lock --directory agent
+uv lock --directory server
+npm install --prefix web --package-lock-only --ignore-scripts
+xcodegen generate --spec apple/project.yml
+uv run --no-project python scripts/check-version.py --tag v0.5.5
+```
+
+Review and commit the version and generated file changes, then merge the release PR into `main`. Use the version in `.bumpversion.toml` as the tag version.
+
+### Tag and publish
+
+Tag the merged release commit. Replace `MERGED_PR_COMMIT_SHA` with its SHA and `v0.5.5` with the version you prepared.
+
+```sh
+git fetch origin main
+git tag -a v0.5.5 MERGED_PR_COMMIT_SHA -m 'Airkeep 0.5.5'
+git push origin v0.5.5
+```
+
+The tag starts the container image builds and the PyPI package workflow. After the relay and dashboard images are published, **Container images** calls **Publish Airkeep release**. That workflow verifies the image digests against the tagged commit and builds the ESP32 firmware and universal Developer ID DMG. The direct Mac build uses the container workflow's run number.
+
+The workflow checks the firmware and DMG checksums and verifies the attestation for the final stapled DMG before uploading the assets to the shared GitHub release. It publishes the release after all uploads succeed, then dispatches the web installer deployment. Verify the published GitHub release and check the PyPI and container workflow runs for the tag.
 
 If publication fails, rerun the failed jobs from the tag's **Container images** run. To recover manually, run `gh workflow run release.yml --ref vX.Y.Z -f build_number=N` with the original container workflow run number after both release images are available.
 

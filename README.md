@@ -120,24 +120,6 @@ The script runs relay, web and Apple tests, builds the browser assets, and build
 
 ### Release a version
 
-On a clean release branch, run the version bump and regenerate the lockfiles and Xcode project. Use `patch`, `minor`, or `major` for the intended bump. Assign Apple build numbers separately when preparing app builds.
-
-```sh
-uvx bump-my-version==1.8.1 bump minor
-uv lock --directory server
-npm install --prefix web --package-lock-only --ignore-scripts
-xcodegen generate --spec apple/project.yml
-uv run --no-project python scripts/check-version.py
-```
-
-Commit the version changes and merge the PR. Tag the merged commit with `v` followed by the exact version in `.bumpversion.toml`. For example, for `0.4.0`, replace `<merge-commit>` with the SHA shown on the merged PR.
-
-```sh
-git fetch origin main
-git tag -a v0.4.0 <merge-commit> -m 'Airkeep 0.4.0'
-git push origin v0.4.0
-```
-
-The tag triggers publication of the matching relay and dashboard images to GHCR. After **Container images** succeeds, run **Publish Airkeep release** on the same tag with an unused Mac build number. It publishes one GitHub release with the notarized Mac DMG, ESP32 factory firmware, and container digests. GitHub Pages then publishes that firmware and checksum to the web installer. The rolling container `latest` tags track successful builds from `main`. See [release instructions](docs/apple-release.md#publish-a-coordinated-release).
+The release procedure covers `bump-my-version`, regenerating the lockfiles and Xcode project, and pushing one version tag on `main`. The tag starts PyPI and container publishing. After the release images are published, the workflow creates the GitHub release with the notarized Mac DMG and ESP32 firmware. The rolling container `latest` tags track successful builds from `main`. [Coordinated release guide](docs/apple-release.md#publish-a-coordinated-release)
 
 [Brand assets](design/brand/README.md) contain the editable logos, GitHub artwork and native app icon. Airkeep is available under the [MIT license](LICENSE).
