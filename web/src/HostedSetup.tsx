@@ -11,12 +11,9 @@ const descriptions: Record<Relay["status"], string> = {
   connected: "Your printer and AMS are connected.",
 };
 
-export function HostedSetup() {
+function useRelayStatus() {
   const [relay, setRelay] = useState<Relay>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<"disconnect" | "replace">();
-  const [expanded, setExpanded] = useState(location.pathname === "/setup");
   useEffect(() => {
     let active = true;
     async function load() {
@@ -28,13 +25,37 @@ export function HostedSetup() {
     const timer = setInterval(load, 5000);
     return () => { active = false; clearInterval(timer); };
   }, []);
+  return { relay, setRelay, error, setError };
+}
+
+export function HostedPrinterPrompt({ openAccount }: { openAccount: () => void }) {
+  const { relay, error } = useRelayStatus();
+  const unpaired = relay?.status === "unpaired";
+  const status = relay?.status === "connected"
+    ? "Your printer and AMS are connected. Readings will appear shortly."
+    : relay ? descriptions[relay.status] : "Checking your printer connection…";
+  return <section className="hosted-setup printer-prompt">
+    <h2>{unpaired ? "Connect your printer" : "Printer status"}</h2>
+    <p role="status">{error || status}</p>
+    <button className="primary" onClick={openAccount}>{unpaired ? "Set up printer" : "Manage printer"}</button>
+  </section>;
+}
+
+export function HostedSetup() {
+  const { relay, setRelay, error, setError } = useRelayStatus();
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<"disconnect" | "replace">();
+  const [expanded, setExpanded] = useState(location.pathname === "/setup");
   return <section className="hosted-setup">
     <div className="hosted-setup-heading"><h2>{relay?.status === "unpaired" ? "Add printer" : "Your printer"}</h2>
       {relay && relay.status !== "unpaired" && <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Hide setup" : "Printer setup"}</button>}</div>
     {relay && <p role="status">{descriptions[relay.status]}</p>}
     {(expanded || relay?.status === "unpaired") && <>
       <h3>Connect your local relay</h3>
-      <p>Run <code>uvx airkeep</code> on a computer on your printer’s network. Open the setup link it prints and enter your printer’s address, serial number, and LAN access code.</p>
+      <p>Open a terminal on a computer on your printer’s network.</p>
+      <p>With <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv installed</a>, run:</p>
+      <pre className="relay-command"><code>uvx airkeep</code></pre>
+      <p>Open the setup link it prints, choose <strong>Use Airkeep Hosted</strong>, and enter your printer’s address, serial number, and LAN access code.</p>
       <p>Open the pairing link shown by your relay and sign in to this account. Check that its code matches before approving.</p>
       <a className="primary" href="/device">Enter relay pairing code</a>
       <p><a href="https://pypi.org/project/airkeep/" target="_blank" rel="noreferrer">Relay installation instructions</a></p>

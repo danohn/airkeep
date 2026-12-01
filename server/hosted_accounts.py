@@ -1,7 +1,6 @@
 """Verified-email accounts and a durable Twilio Email outbox for the hosted service."""
 import hashlib
 import hmac
-import html
 import re
 import secrets
 import time
@@ -14,6 +13,7 @@ from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from starlette.concurrency import run_in_threadpool
 
+from account_email import password_link_email, signup_code_email
 from accounts import DAY, PASSWORD, PASSWORD_WORK, Principal, VerificationCode, digest, lock_account, random_token, revoke_user
 
 EMAIL = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}")
@@ -368,20 +368,14 @@ class HostedAccounts:
                     return
                 token = self.cipher.decrypt(row['sealed_secret'].encode(), ttl=3600).decode()
                 if row['signup_challenge'] is not None:
-                    code = token[-6:]
-                    subject = 'Your Airkeep verification code'
-                    instructions = 'Enter this code in Airkeep to verify your email. It expires in 10 minutes and works once.'
-                    text = f'{subject}: {code}\n\n{instructions}\n\nIf you did not request this, you can ignore this email.'
-                    content_html = f'<p>{html.escape(subject)}: <strong>{code}</strong></p><p>{instructions}</p><p>If you did not request this, you can ignore this email.</p>'
+                    content = signup_code_email(token[-6:], expires_in_minutes=SIGNUP_CODE_TTL // 60)
                 else:
-                    path = '/signup/complete' if row['kind'] == 'signup' else '/reset-password'
+                    signup = row['kind'] == 'signup'
+                    path = '/signup/complete' if signup else '/reset-password'
                     link = self.origin + path + '#' + urlencode({'token': token})
-                    subject = 'Verify your Airkeep email' if row['kind'] == 'signup' else 'Reset your Airkeep password'
-                    text = f'{subject}\n\nOpen this link to set your password. The link expires shortly and works once.\n\n{link}\n\nIf you did not request this, you can ignore this email.'
-                    content_html = f'<p>{html.escape(subject)}</p><p><a href="{html.escape(link, quote=True)}">Set your password</a></p><p>This link expires shortly and works once. If you did not request this, you can ignore this email.</p>'
+                    content = password_link_email(link, signup=signup)
                 payload = {'from': {'address': self.settings.email_from, 'name': self.settings.email_from_name},
-                           'to': [{'address': row['email']}], 'content': {'subject': subject, 'text': text,
-                           'html': content_html}}
+                           'to': [{'address': row['email']}], 'content': content}
                 response = await client.post(TWILIO_EMAIL, auth=auth, json=payload)
                 if response.status_code == 202:
                     operation = response.json().get('operationId')
