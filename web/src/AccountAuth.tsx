@@ -244,7 +244,7 @@ export function AccountSettings({ admin, signedOut, oidcLabel, localPassword = t
     return () => { active = false; };
   }, [admin, localPassword]);
   return <section className="account-settings">
-    <h2>{admin ? "Accounts" : localPassword ? "Change password" : "My account"}</h2>
+    {(admin || localPassword || !hosted) && <h2>{admin ? "Accounts" : localPassword ? "Change password" : "My account"}</h2>}
     {admin ? <>
       <form onSubmit={(e) => {
         e.preventDefault();

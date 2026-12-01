@@ -19,9 +19,9 @@ uv tool install airkeep
 airkeep
 ```
 
-On first run, open the local setup link printed by Airkeep, normally `http://127.0.0.1:8788/`. The wizard opens on the printer form.
+On first run, open the local setup link printed by Airkeep, normally `http://127.0.0.1:8788/`. Choose **Use Airkeep Hosted** to pair with your account on `dashboard.airkeep.io`. Enter your printer's private LAN IP, serial and eight-character LAN access code. The wizard tests the connection, then begins dashboard sign-in. Follow the verification link, sign in and approve the displayed code. Keep the setup page open until it confirms completion. The setup listener closes automatically, and collection begins.
 
-Enter the printer's private LAN IP, serial and eight-character LAN access code. The wizard tests the connection, then begins dashboard sign-in. The default hosted origin is `https://dashboard.airkeep.io`. You can enter your own HTTPS dashboard origin. Follow the displayed verification link, sign in and approve the displayed code. Keep the setup page open until it confirms completion. The setup listener closes automatically, and collection begins.
+**Connect to my own server** opens the setup instructions for the self-hosted Docker server, which connects directly to the printer. If you run a custom Airkeep Hosted deployment that accepts relay pairing, expand **Pair to a custom Airkeep Hosted deployment** and enter its HTTPS address.
 
 Airkeep stores its SQLite database in `~/.local/state/airkeep` by default, or in `$XDG_STATE_HOME/airkeep` if set. Running from a checkout with an existing `.local/agent/agent.sqlite3` reuses that directory. To reuse it from another working directory, pass its absolute directory path with `--data-dir`. `AIRKEEP_AGENT_DATA` also sets the data directory. The directory has mode `0700` and newly created files have mode `0600`. Only one process can use each data directory at a time.
 

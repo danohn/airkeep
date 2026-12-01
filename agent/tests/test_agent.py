@@ -203,13 +203,23 @@ def test_printer_settings_stay_private_and_restrict_target():
             PrinterSettings.validate(dict(settings.private_config(), printer_ip=address))
 
 
-def test_wizard_opens_printer_form_and_requires_local_origin(spool):
+@pytest.mark.parametrize(('destination', 'expected_origin'), [
+    ('hosted', 'https://dashboard.airkeep.io'),
+    ('self-hosted', 'https://dashboard.example:8443'),
+])
+def test_wizard_selects_destination_and_requires_local_origin(spool, destination, expected_origin):
     cloud = SimpleNamespace(
         begin=lambda _: {'verification_uri': 'https://dashboard.example/device', 'user_code': 'TEST1234',
                          'device_code': 'private', 'expires_in': 60},
         close=lambda: None,
     )
-    setup = Setup(spool, 8788, printer_test=lambda _: True, cloud_factory=lambda _: cloud)
+    origins = []
+
+    def configure_cloud(origin):
+        origins.append(origin)
+        return cloud
+
+    setup = Setup(spool, 8788, printer_test=lambda _: True, cloud_factory=configure_cloud)
     from http.server import HTTPServer
     server = HTTPServer(('127.0.0.1', 0), setup.handler())
     setup.origin = f'http://127.0.0.1:{server.server_port}'
@@ -231,11 +241,21 @@ def test_wizard_opens_printer_form_and_requires_local_origin(spool):
         assert request('/printer', {'printer_ip': '192.168.1.9'}, origin='https://evil.example')[0] == 403
         assert request('/printer', {'printer_ip': '192.168.1.9'}, origin='null')[0] == 403
         status, headers, body = request()
-        assert status == 200 and 'Printer LAN IP' in body
+        assert status == 200 and 'How do you want to connect?' in body
         assert headers['Referrer-Policy'] == 'same-origin'
+        assert 'name="origin"' not in body
+        assert request('/destination', {'destination': destination})[0] == 303
+        _, _, body = request()
+        assert 'Printer LAN IP' in body
+        if destination == 'self-hosted':
+            assert 'Open Docker setup guide' in body
+            assert 'name="origin"' in body
+        else:
+            assert 'name="origin"' not in body
         status, headers, _ = request('/printer', {'printer_ip': '192.168.1.9', 'printer_serial': '0123456789ABCDEF',
-            'printer_code': '12345678', 'origin': 'https://dashboard.example'})
+            'printer_code': '12345678', 'origin': 'https://dashboard.example:8443'})
         assert status == 303 and headers['Location'] == '/'
+        assert origins == [expected_origin]
         status, _, body = request()
         assert status == 200 and 'verified' in body
         assert '12345678' not in body and '0123456789ABCDEF' not in body
@@ -305,7 +325,7 @@ def test_complete_setup_expiry_does_not_replace_saved_identity(spool, monkeypatc
     setup.close()
 
 
-def test_cli_first_run_opens_printer_form(tmp_path):
+def test_cli_first_run_opens_connection_choices(tmp_path):
     import socket
     import subprocess
     import sys
@@ -325,7 +345,8 @@ def test_cli_first_run_opens_printer_form(tmp_path):
                 except httpx.ConnectError:
                     assert process.poll() is None and time.monotonic() < deadline
                     time.sleep(0.02)
-        assert response.status_code == 200 and 'Printer LAN IP' in response.text
+        assert response.status_code == 200
+        assert 'Use Airkeep Hosted' in response.text and 'Connect to my own server' in response.text
         assert tmp_path.stat().st_mode & 0o777 == 0o700
         assert not (tmp_path / 'setup-secret').exists()
         process.terminate()
