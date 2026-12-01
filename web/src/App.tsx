@@ -163,6 +163,25 @@ export function App() {
   const accountDeletion = session?.hosted && location.pathname === "/account/delete";
   useEffect(() => {
     if (!session?.authenticated || publicAccountFlow || accountDeletion) return;
+    let nextActivityAt = 0;
+    const recordActivity = () => {
+      const now = Date.now();
+      if (document.hidden || now < nextActivityAt) return;
+      nextActivityAt = now + 60_000;
+      api("/auth/session/activity", { method: "POST" }).catch(() => {});
+    };
+    const activityEvents = ["focus", "pointerdown", "keydown", "wheel"];
+    recordActivity();
+    document.addEventListener("visibilitychange", recordActivity);
+    for (const event of activityEvents) window.addEventListener(event, recordActivity, { passive: true });
+    return () => {
+      document.removeEventListener("visibilitychange", recordActivity);
+      for (const event of activityEvents) window.removeEventListener(event, recordActivity);
+    };
+  }, [session?.authenticated, session?.account?.id, publicAccountFlow, accountDeletion]);
+
+  useEffect(() => {
+    if (!session?.authenticated || publicAccountFlow || accountDeletion) return;
     let active = true;
     const load = async () => {
       if (document.hidden) return;

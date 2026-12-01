@@ -241,6 +241,10 @@ def test_hosted_api_normal_entrypoints_scope_every_client(store, users, monkeypa
             cookie = oauth.grant(users[1], 'dashboard', None)['access_token']
         client.cookies.set(oauth.cookie_name, cookie, domain='dashboard.airkeep.io', path='/')
         assert client.get('/v1/snapshot').json()['readings'][0]['humidity'] == 75
+        browser = oauth.authenticate(cookie, browser=True)
+        store.execute('UPDATE oauth_grants SET idle_until=? WHERE id=?', (time.time() + 600, browser.grant))
+        assert client.post('/auth/session/activity', headers={'Origin': ORIGIN}).status_code == 204
+        assert oauth.active(browser.grant)['idle_until'] > time.time() + 29 * 86400
         lower_case = {'Authorization': 'bearer '+clients[0]}
         assert client.get('/v1/snapshot', headers=lower_case).json()['readings'][0]['humidity'] == 35
         assert client.get('/v1/snapshot', headers={'Authorization': 'Basic invalid'}).status_code == 401

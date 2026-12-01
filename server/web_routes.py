@@ -8,7 +8,7 @@ import time
 from fastapi import Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from web_auth import COOKIE, LIFETIME
+from web_auth import BROWSER_SESSION_MAX_SECONDS, COOKIE
 from widgets import display_fingerprint
 
 
@@ -166,16 +166,23 @@ def install_web(app, store, settings, auth, authorize_user, collector, admin, oa
         def login(body: Login, request: Request, response: Response):
             if not auth.configured:
                 raise HTTPException(503, 'Set up the browser password on your relay.')
-            token, csrf = auth.login(request,body.password)
-            response.set_cookie(COOKIE,token,max_age=LIFETIME,httponly=True,secure=settings.web_secure_cookies,
+            token, csrf, expires = auth.login(request,body.password)
+            response.set_cookie(COOKIE,token,max_age=BROWSER_SESSION_MAX_SECONDS,httponly=True,secure=settings.web_secure_cookies,
                                 samesite='strict',path='/')
-            return {'authenticated':True,'csrf':csrf,'expiresAt':time.time()+LIFETIME}
+            return {'authenticated':True,'csrf':csrf,'expiresAt':expires}
 
         @app.post('/auth/logout', dependencies=[Depends(auth.require)])
         def logout(request: Request, response: Response):
             store.execute('DELETE FROM web_sessions WHERE id=?',(auth.digest(request.cookies.get(COOKIE,'')),))
             response.delete_cookie(COOKIE,path='/',secure=settings.web_secure_cookies,httponly=True,samesite='strict')
             return {'authenticated':False}
+
+    @app.post('/auth/session/activity', status_code=204)
+    def browser_activity(request: Request):
+        if oauth:
+            oauth.record_browser_activity(oauth.browser_session(request))
+        else:
+            auth.record_activity(auth.require(request))
 
     @app.get('/v2/history', dependencies=[Depends(authorize_user)])
     def history(ams: str=Query(default='0',min_length=1,max_length=8),hours: int=Query(default=1,ge=1,le=168)):
