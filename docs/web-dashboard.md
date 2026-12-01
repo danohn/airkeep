@@ -8,7 +8,7 @@ Each account has its own humidity rules, past alerts, and device subscriptions. 
 
 For Docker, follow the [account setup instructions](docker-deployment.md#accounts-and-sign-in). When running from source, set the signing key and origin in `server/.env` and run `uv run --directory server manage_accounts.py bootstrap owner`.
 
-The dashboard stays signed in across reloads in the same tab for up to eight hours. Sign in again when opening another tab. Use **My account** to update your password or sign out a connected app. An administrator can reset your password and give you a temporary password that expires after 24 hours.
+The dashboard stays signed in across tabs and browser restarts in the same browser profile. Sign in again after 30 days without dashboard activity or 90 days after your last sign-in, whichever comes first. Use **My account** to update your password or sign out a connected app. An administrator can reset your password and give you a temporary password that expires after 24 hours.
 
 ### Passkeys and authenticator apps
 
@@ -97,13 +97,14 @@ To test passkeys locally, set the origin to `http://localhost:4173` and open tha
 
 ## Relay interfaces
 
-The dashboard signs in through OAuth 2.0 with PKCE. The relay puts the dashboard JWT in an HttpOnly cookie with an eight-hour lifetime. The cookie is shared across tabs and uses Secure and SameSite=Strict in production. Requests that change data must come from the configured dashboard origin. Upgrading from browser-stored tokens requires signing in again.
+The dashboard signs in through OAuth 2.0 with PKCE. The relay puts the dashboard JWT in a persistent HttpOnly cookie with a 90-day maximum lifetime. The cookie is shared across tabs and uses Secure and SameSite=Strict in production. Opening or actively using the dashboard renews the server's 30-day idle deadline, up to the original 90-day maximum. Background polling leaves the idle deadline alone. Requests that change data must come from the configured dashboard origin. Upgrading from browser-stored tokens requires signing in again.
 
 Apple apps and paired ESP32 displays use bearer JWTs and rotating refresh tokens. The relay checks the active grant on every authenticated request. Alert and event endpoints return only the signed-in user's data. A paired ESP32 can read the compact telemetry snapshot and revoke its own connection. Device and activity registration writes require a native app grant, and Watch widget registrations require a paired Watch grant.
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /auth/session` | Account setup status and the current dashboard account, if signed in |
+| `POST /auth/session/activity` | Record the signed-in browser's activity |
 | `GET/POST /auth/authorize` | Start a PKCE authorization request |
 | `POST /auth/credentials` | Verify password and any required authenticator or recovery code, and complete first-sign-in password change |
 | `POST /auth/passkey/options` and `POST /auth/passkey/verify` | Start and verify passkey sign-in for an active PKCE request |

@@ -2,6 +2,7 @@ import base64
 import hashlib
 import sqlite3
 import time
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import AsyncMock
 
@@ -9,7 +10,7 @@ from fastapi.testclient import TestClient
 import jwt
 import pytest
 
-from accounts import NATIVE_CALLBACK, PASSWORD, bootstrap, recover
+from accounts import DAY, NATIVE_CALLBACK, PASSWORD, bootstrap, recover
 from app import create_app, tick
 from config import Settings
 from domain import AlertRule, Reading
@@ -269,7 +270,7 @@ def test_browser_cookie_session_origin_logout_expiry_and_password_change(relay):
     assert response.status_code == 200 and response.json() == {'authenticated': True}
     cookie = response.headers['set-cookie']
     assert cookie.startswith('__Host-airkeep_session=')
-    assert {'httponly', 'secure', 'samesite=strict', 'max-age=28800', 'path=/'} <= {
+    assert {'httponly', 'secure', 'samesite=strict', f'max-age={90 * DAY}', 'path=/'} <= {
         item.strip().lower() for item in cookie.split(';')[1:]
     }
     assert 'domain=' not in cookie.lower()
@@ -288,7 +289,7 @@ def test_browser_cookie_session_origin_logout_expiry_and_password_change(relay):
     client.headers['Origin'] = ORIGIN
     token = response.cookies.get('__Host-airkeep_session')
     claims = jwt.decode(token, 'x'*64, algorithms=['HS256'], audience='airkeep-web', issuer=ORIGIN)
-    assert claims['sid'] == grant['id'] and 8 * 3600 - 1 <= claims['exp'] - claims['iat'] <= 8 * 3600
+    assert claims['sid'] == grant['id'] and claims['exp'] - claims['iat'] == 90 * DAY
     assert client.get('/auth/me', headers=bearer(token)).status_code == 401
     assert client.post('/auth/token', data={
         'grant_type':'refresh_token','client_id':'dashboard','refresh_token':token,
@@ -307,6 +308,40 @@ def test_browser_cookie_session_origin_logout_expiry_and_password_change(relay):
     grant = next(row for row in client.get('/auth/grants',headers=next_session).json() if row['current'])
     store.execute('UPDATE oauth_grants SET expires=? WHERE id=?',(time.time()-1,grant['id']))
     assert client.get('/auth/me',headers=next_session).status_code == 401
+
+
+def test_browser_activity_renews_idle_deadline_up_to_absolute_expiry(relay, monkeypatch):
+    client, store, _, _ = relay
+    signed_in_at = now = int(time.time())
+    monkeypatch.setattr('accounts.time', SimpleNamespace(time=lambda: now))
+    current = login(client, 'Owner', OWNER_PASSWORD)
+    dormant = login(client, 'Owner', OWNER_PASSWORD)
+    grant = next(row for row in client.get('/auth/grants', headers=current).json() if row['current'])
+
+    def idle_until():
+        return store.rows('SELECT idle_until FROM oauth_grants WHERE id=?', (grant['id'],))[0]['idle_until']
+
+    now = signed_in_at + 29 * DAY
+    assert client.get('/auth/session', headers=current).json()['authenticated']
+    assert client.post('/auth/session/activity', headers={**current, 'Origin': 'https://other.example'}).status_code == 403
+    assert client.post('/auth/session/activity', headers={**current, 'X-Airkeep-Account': 'different'}).status_code == 409
+    assert idle_until() == signed_in_at + 30 * DAY
+    assert client.post('/auth/session/activity', headers=current).status_code == 204
+    assert idle_until() == signed_in_at + 59 * DAY
+
+    now = signed_in_at + 30 * DAY
+    assert not client.get('/auth/session', headers=dormant).json()['authenticated']
+    assert client.post('/auth/session/activity', headers=dormant).status_code == 401
+    assert client.get('/auth/session', headers=current).json()['authenticated']
+
+    for day in (58, 87):
+        now = signed_in_at + day * DAY
+        assert client.post('/auth/session/activity', headers=current).status_code == 204
+    assert idle_until() == grant['expires'] == signed_in_at + 90 * DAY
+
+    now = signed_in_at + 90 * DAY
+    assert not client.get('/auth/session', headers=current).json()['authenticated']
+    assert client.post('/auth/session/activity', headers=current).status_code == 401
 
 
 def test_native_authorization_redirect_and_grant_ownership(relay):

@@ -18,8 +18,9 @@ from fastapi.responses import JSONResponse, RedirectResponse
 import jwt
 from pydantic import BaseModel, Field
 
+from web_auth import BROWSER_ACTIVITY_INTERVAL_SECONDS, BROWSER_SESSION_IDLE_SECONDS, BROWSER_SESSION_MAX_SECONDS
+
 DAY = 86400
-BROWSER_SESSION_SECONDS = 8 * 3600
 NATIVE_CALLBACK = 'io.airkeep.oauth:/callback'
 PASSWORD = PasswordHasher()
 USERNAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$')
@@ -236,8 +237,16 @@ class OAuth:
         return identity
 
     def set_browser_cookie(self, response, token):
-        response.set_cookie(self.cookie_name, token, max_age=BROWSER_SESSION_SECONDS,
+        response.set_cookie(self.cookie_name, token, max_age=BROWSER_SESSION_MAX_SECONDS,
                             httponly=True, secure=self.secure_cookie, samesite='strict', path='/')
+
+    def record_browser_activity(self, identity):
+        now = time.time()
+        deadline = now + BROWSER_SESSION_IDLE_SECONDS
+        self.store.execute("""UPDATE oauth_grants SET idle_until=MIN(expires,?)
+            WHERE id=? AND client='dashboard' AND revoked=0 AND expires>? AND idle_until>?
+              AND idle_until<MIN(expires,?)""",
+            (deadline, identity.grant, now, now, deadline - BROWSER_ACTIVITY_INTERVAL_SECONDS))
 
     def clear_browser_cookie(self, response):
         response.delete_cookie(self.cookie_name, httponly=True, secure=self.secure_cookie,
@@ -343,32 +352,34 @@ class OAuth:
             raise HTTPException(401, 'Sign in to Airkeep.')
         now = time.time()
         identifier = random_token()
-        expires = now + (BROWSER_SESSION_SECONDS if client == 'dashboard' else 90*DAY)
+        expires = now + (BROWSER_SESSION_MAX_SECONDS if client == 'dashboard' else 90*DAY)
         if parent:
             expires = min(expires, parent['expires'])
         if installation:
             for old in self.store.db.execute('SELECT id FROM oauth_grants WHERE client=? AND installation=? AND user=? AND revoked=0',
                                              (client,installation,user)).fetchall():
                 revoke_grant(self.store,old['id'])
+        idle = BROWSER_SESSION_IDLE_SECONDS if client == 'dashboard' else 30*DAY
         self.store.db.execute('INSERT INTO oauth_grants VALUES(?,?,?,?,?,?,?,0)',
                               (identifier,user,client,installation,parent['id'] if parent else None,
-                               expires,min(expires,now+30*DAY)))
+                               expires,min(expires,now+idle)))
         return self.tokens(self.active(identifier))
 
     def tokens(self, row):
         now = int(time.time())
         browser = row['client'] == 'dashboard'
-        lifetime = min(int(row['expires'])-now, int(row['idle_until'])-now)
+        # Browser requests check the rolling idle deadline against the active grant.
+        expires = int(row['expires'])
         if not browser:
-            lifetime = min(600, lifetime)
+            expires = min(expires, int(row['idle_until']), now + 600)
         token = jwt.encode({'iss':self.origin,'aud':'airkeep-web' if browser else 'airkeep-api','sub':row['user'],'sid':row['id'],
-                            'client_id':row['client'],'jti':random_token(),'iat':now,'exp':now+lifetime},
+                            'client_id':row['client'],'jti':random_token(),'iat':now,'exp':expires},
                            self.key,algorithm='HS256',headers={'typ':'at+jwt'})
         if browser:
             return {'access_token': token}
         refresh = random_token()
         self.store.db.execute('INSERT INTO oauth_refresh(hash,grant_id) VALUES(?,?)',(digest(refresh),row['id']))
-        return {'access_token':token,'refresh_token':refresh,'token_type':'Bearer','expires_in':lifetime,
+        return {'access_token':token,'refresh_token':refresh,'token_type':'Bearer','expires_in':expires-now,
                 'grant_id':row['id']}
 
     def exchange(self, data):

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { api } from "./api";
 import { AccountLogin } from "./AccountAuth";
 import { App } from "./App";
@@ -147,5 +147,32 @@ describe("hosted printer setup", () => {
     await screen.findByRole("heading", { name: "My account" });
     expect(await screen.findByRole("button", { name: "Disconnect relay" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Replace printer" })).toBeTruthy();
+  });
+
+  it("records browser activity on open and interaction without renewing during polling", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    const visibility = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const activity = () => request.mock.calls.filter(([path]) => path === "/auth/session/activity");
+    try {
+      useDashboard(true);
+      render(<App />);
+      await screen.findByRole("combobox", { name: "AMS" });
+      expect(activity()).toEqual([["/auth/session/activity", { method: "POST" }]]);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(65_000); });
+      expect(request.mock.calls.filter(([path]) => path === "/auth/session").length).toBeGreaterThan(2);
+      expect(activity()).toHaveLength(1);
+
+      visibility.mockReturnValue(true);
+      fireEvent.keyDown(window, { key: "Tab" });
+      expect(activity()).toHaveLength(1);
+      visibility.mockReturnValue(false);
+      fireEvent.focus(window);
+      fireEvent.keyDown(window, { key: "Tab" });
+      expect(activity()).toHaveLength(2);
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

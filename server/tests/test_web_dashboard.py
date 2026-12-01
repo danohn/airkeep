@@ -1,5 +1,6 @@
 import json
 import time
+from types import SimpleNamespace
 
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
@@ -57,12 +58,24 @@ def test_owner_cookie_scopes_csrf_logout_and_native_compatibility(tmp_path):
         assert client.get('/v1/snapshot',headers={'Authorization':'Bearer '+TOKEN}).status_code==401
 
 
-def test_cookie_attributes_expiry_rotation_and_disabling(tmp_path):
+def test_cookie_attributes_expiry_rotation_and_disabling(tmp_path, monkeypatch):
+    day = 86400
+    signed_in_at = now = int(time.time())
+    monkeypatch.setattr('web_auth.time', SimpleNamespace(time=lambda: now))
     settings=configured(tmp_path);app=create_app(settings)
     with TestClient(app,base_url=ORIGIN) as client:
         response=client.post('/auth/login',json={'password':PASSWORD},headers={'Origin':ORIGIN})
         cookie=response.headers['set-cookie'].lower()
-        assert 'httponly' in cookie and 'secure' in cookie and 'samesite=strict' in cookie and 'max-age=28800' in cookie
+        assert 'httponly' in cookie and 'secure' in cookie and 'samesite=strict' in cookie and 'max-age=7776000' in cookie
+        headers = {'Origin': ORIGIN, 'X-Airkeep-CSRF': response.json()['csrf']}
+        for days in (29, 58, 87):
+            now = signed_in_at + days * day
+            assert client.get('/auth/session').json()['expiresAt'] == signed_in_at + (days + 1) * day
+            assert client.post('/auth/session/activity', headers={'Origin': ORIGIN}).status_code == 403
+            assert client.post('/auth/session/activity', headers=headers).status_code == 204
+        assert client.get('/auth/session').json()['expiresAt'] == signed_in_at + 90 * day
+        now = signed_in_at + 90 * day
+        assert client.post('/auth/session/activity', headers=headers).status_code == 401
         app.state.store.execute('UPDATE web_sessions SET expires=0')
         assert client.get('/v2/admin/devices').status_code==401
         sign_in(client)

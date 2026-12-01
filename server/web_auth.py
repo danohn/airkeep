@@ -10,7 +10,9 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import HTTPException, Request
 
 COOKIE = 'airkeep_session'
-LIFETIME = 8 * 3600
+BROWSER_SESSION_MAX_SECONDS = 90 * 86400
+BROWSER_SESSION_IDLE_SECONDS = 30 * 86400
+BROWSER_ACTIVITY_INTERVAL_SECONDS = 60
 
 
 class BrowserAuth:
@@ -53,6 +55,16 @@ class BrowserAuth:
                 raise HTTPException(403, 'Refresh this page and try again.')
         return session
 
+    def record_activity(self, session):
+        now = time.time()
+        deadline = now + BROWSER_SESSION_IDLE_SECONDS
+        # Older eight-hour sessions expire at their original deadline.
+        self.store.execute('''UPDATE web_sessions SET expires=MIN(created+?,?)
+            WHERE id=? AND version=? AND expires>? AND expires>=created+?
+              AND expires<MIN(created+?,?)''',
+            (BROWSER_SESSION_MAX_SECONDS, deadline, session['id'], session['version'], now,
+             BROWSER_SESSION_IDLE_SECONDS, BROWSER_SESSION_MAX_SECONDS, deadline - BROWSER_ACTIVITY_INTERVAL_SECONDS))
+
     def login(self, request, password):
         self.same_origin(request)
         address = request.client.host if request.client else 'unknown'
@@ -74,6 +86,7 @@ class BrowserAuth:
         with self.lock:
             self.attempts.pop(address, None)
         token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        expires = now + BROWSER_SESSION_IDLE_SECONDS
         self.store.execute('INSERT INTO web_sessions VALUES(?,?,?,?,?)',
-            (self.digest(token), csrf, now, now + LIFETIME, self.digest(self.settings.web_password_hash)))
-        return token, csrf
+            (self.digest(token), csrf, now, expires, self.digest(self.settings.web_password_hash)))
+        return token, csrf, expires
