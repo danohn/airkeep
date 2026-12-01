@@ -15,6 +15,10 @@ from .cloud import Cloud, DEFAULT_ORIGIN, https_origin
 from .collector import BAMBU_CA, Collector
 
 
+SETUP_STYLE = Path(__file__).with_name('setup.css').read_text(encoding='utf-8')
+DOCKER_GUIDE = 'https://github.com/danohn/airkeep/blob/main/docs/docker-deployment.md'
+
+
 @dataclass(repr=False)
 class PrinterSettings:
     printer_ip: str
@@ -68,6 +72,7 @@ class Setup:
         self.spool = spool
         self.origin = f'http://127.0.0.1:{port}'
         self.printer_test, self.cloud_factory = printer_test, cloud_factory
+        self.destination = None
         self.printer = None
         self.cloud = None
         self.enrollment = None
@@ -109,29 +114,80 @@ class Setup:
         if self.cloud:
             self.cloud.close()
 
+    def select_destination(self, destination):
+        if destination not in ('choose', 'hosted', 'self-hosted'):
+            raise ValueError('Choose where to connect Airkeep.')
+        self.close()
+        self.cloud = self.printer = None
+        self.destination = None if destination == 'choose' else destination
+        self.message = ''
+
+    def printer_form(self, *, alternate=False):
+        address = '''<label>Server address
+                <input name="origin" type="url" placeholder="https://airkeep.example.com" required
+                       autocomplete="off" autocapitalize="none" spellcheck="false">
+            </label>''' if alternate else ''
+        return f'''<p>Enable LAN access on your P2S and enter these details from its settings.</p>
+        <form method="post" action="/printer" class="printer-form">
+            {address}
+            <label>Printer LAN IP <input name="printer_ip" required autocomplete="off" placeholder="192.168.1.42"></label>
+            <label>Printer serial <input name="printer_serial" required autocomplete="off" spellcheck="false"></label>
+            <label>LAN access code <input name="printer_code" type="password" required autocomplete="off"></label>
+            <button class="primary">Test printer connection</button>
+        </form>'''
+
     def page(self):
-        content = '<h1>Connect Airkeep</h1>'
+        back = '''<form method="post" action="/destination">
+            <button class="back" name="destination" value="choose">Connection options</button>
+        </form>'''
         if self.completed_at is not None:
-            content += '<p>Setup complete. The agent is collecting printer readings and sending them to your dashboard. You can close this window.</p>'
+            content = '''<h1>Setup complete</h1>
+            <p>Airkeep is collecting readings and sending them to your dashboard. You can close this window.</p>'''
         elif self.enrollment:
             uri = html.escape(self.enrollment['verification_uri'], quote=True)
             code = html.escape(self.enrollment['user_code'])
-            content += f'<p>Open <a href="{uri}" target="_blank" rel="noreferrer">your Airkeep dashboard</a>, sign in, and enter this code.</p><p><strong>{code}</strong></p><p>This page checks approval automatically.</p>'
+            content = f'''<h1>Pair your relay</h1>
+            <p>Open your dashboard, sign in, and enter this code to approve the relay.</p>
+            <p class="pairing-code"><strong>{code}</strong></p>
+            <a class="primary" href="{uri}" target="_blank" rel="noreferrer">Open Airkeep dashboard</a>
+            <p>Keep this page open while Airkeep checks for approval.</p>'''
         elif self.printer:
-            content += '<p>Printer TLS, serial and LAN access code verified.</p><form method="post" action="/enroll"><button>Begin dashboard sign-in</button></form>'
+            content = f'''{back}<h1>Printer connected</h1>
+            <p>Airkeep verified your printer’s connection and LAN access code. Sign in to pair the relay with your account.</p>
+            <form method="post" action="/enroll"><button class="primary">Begin dashboard sign-in</button></form>'''
+        elif self.destination == 'hosted':
+            content = f'''{back}<h1>Use Airkeep Hosted</h1>
+            <p>Send readings to your account at <strong>dashboard.airkeep.io</strong>.</p>
+            {self.printer_form()}'''
+        elif self.destination == 'self-hosted':
+            expanded = ' open' if self.message else ''
+            content = f'''{back}<h1>Connect to my own server</h1>
+            <p>For a self-hosted Docker setup, enter your printer settings on the server. The server connects to your printer over the local network.</p>
+            <a class="primary" href="{DOCKER_GUIDE}" target="_blank" rel="noreferrer">Open Docker setup guide</a>
+            <details{expanded}>
+                <summary>Pair to a custom Airkeep Hosted deployment</summary>
+                <p>Use this if your deployment supports relay pairing. Its HTTPS address is where this agent signs in and sends readings.</p>
+                {self.printer_form(alternate=True)}
+            </details>'''
         else:
-            content += f'''<p>Keep your P2S on the same LAN, enable LAN access, and copy its settings here.</p>
-            <form method="post" action="/printer">
-            <label>Printer LAN IP <input name="printer_ip" required autocomplete="off"></label>
-            <label>Printer serial <input name="printer_serial" required autocomplete="off"></label>
-            <label>LAN access code <input name="printer_code" type="password" required autocomplete="off"></label>
-            <label>Dashboard HTTPS origin <input name="origin" value="{DEFAULT_ORIGIN}" type="url" required></label>
-            <button>Test printer connection</button></form>'''
+            content = '''<h1>How do you want to connect?</h1>
+            <form method="post" action="/destination" class="choices">
+                <button name="destination" value="hosted">
+                    <strong>Use Airkeep Hosted</strong>
+                    <span>Send readings to your Airkeep account.</span>
+                </button>
+                <button name="destination" value="self-hosted">
+                    <strong>Connect to my own server</strong>
+                    <span>Set up a server you run yourself.</span>
+                </button>
+            </form>'''
         if self.message:
-            content += '<p role="status">' + html.escape(self.message) + '</p>'
+            content += '<p class="notice" role="status">' + html.escape(self.message) + '</p>'
         refresh = '<meta http-equiv="refresh" content="3">' if self.enrollment and self.completed_at is None else ''
-        return f'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">{refresh}<title>Airkeep setup</title>
-        <style>body{{font:18px system-ui;max-width:38rem;margin:4rem auto;padding:1rem;background:#faf8f1;color:#20251e}}label{{display:block;margin:1rem 0}}input{{display:block;width:95%;font:inherit;padding:.5rem}}button{{font:inherit;padding:.6rem 1rem}}strong{{font:2rem monospace}}</style><main>{content}</main></html>'''.encode()
+        return f'''<!doctype html><html lang="en">
+        <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        {refresh}<title>Airkeep setup</title><style>{SETUP_STYLE}</style></head>
+        <body><main><div class="wordmark">Airkeep</div>{content}</main></body></html>'''.encode()
 
     def handler(self):
         setup = self
@@ -184,16 +240,16 @@ class Setup:
                     self.respond(400)
                     return
                 try:
-                    if self.path == '/printer' and setup.enrollment is None:
+                    if self.path == '/destination' and setup.enrollment is None:
+                        setup.select_destination(fields.get('destination'))
+                    elif self.path == '/printer' and setup.destination and not setup.printer and setup.enrollment is None:
+                        origin = DEFAULT_ORIGIN if setup.destination == 'hosted' else https_origin(fields['origin'].strip())
                         printer = PrinterSettings.validate(fields)
-                        origin = https_origin(fields['origin'].strip())
                         if not setup.printer_test(printer):
                             setup.message = 'Printer test failed. Check LAN reachability, serial, access code and LAN mode, then try again.'
                         else:
-                            setup.printer = printer
-                            if setup.cloud:
-                                setup.cloud.close()
                             setup.cloud = setup.cloud_factory(origin)
+                            setup.printer = printer
                             setup.message = ''
                     elif self.path == '/enroll' and setup.printer and setup.enrollment is None:
                         setup.enrollment = setup.cloud.begin(setup.installation_id)

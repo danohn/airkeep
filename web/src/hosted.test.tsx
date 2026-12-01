@@ -102,3 +102,50 @@ it("opens the hosted deletion form directly and confirms deletion", async () => 
   });
   expect(request).not.toHaveBeenCalledWith("/v1/snapshot");
 });
+
+describe("hosted printer setup", () => {
+  function useDashboard(printerConnected: boolean) {
+    request.mockImplementation(async (path) => {
+      if (path === "/auth/session") return { authenticated: true, configured: true, mode: "oauth", hosted: true };
+      if (path === "/v1/snapshot") return {
+        readings: printerConnected ? [{ amsID: "2", humidity: 31, observedAt: Date.now() / 1000 }] : [],
+        printerConnected,
+      };
+      if (path === "/v1/relay") return { status: printerConnected ? "connected" : "unpaired" };
+      if (path === "/v2/alerts" || path === "/auth/grants") return [];
+      if (path === "/auth/security") return { totp_enabled: false, passkeys: [] };
+      if (path?.startsWith("/v2/history")) return { series: [] };
+      return {};
+    });
+  }
+
+  it("shows a setup prompt before the first reading and keeps pairing in My account", async () => {
+    useDashboard(false);
+    render(<App />);
+    const setup = await screen.findByRole("button", { name: "Set up printer" });
+    expect(screen.queryByRole("combobox", { name: "AMS" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Relative humidity" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Enter relay pairing code" })).toBeNull();
+    fireEvent.click(setup);
+    await screen.findByRole("heading", { name: "My account" });
+    expect((await screen.findByRole("link", { name: "Enter relay pairing code" })).getAttribute("href")).toBe("/device");
+  });
+
+  it("selects the first detected AMS and keeps connected printer management off Overview", async () => {
+    useDashboard(true);
+    render(<App />);
+    const selector = await screen.findByRole<HTMLSelectElement>("combobox", { name: "AMS" });
+    expect(selector.value).toBe("2");
+    expect(screen.queryByRole("option", { name: "AMS 1" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Printer setup" })).toBeNull();
+  });
+
+  it("opens printer management from existing /setup links", async () => {
+    history.replaceState(null, "", "/setup");
+    useDashboard(true);
+    render(<App />);
+    await screen.findByRole("heading", { name: "My account" });
+    expect(await screen.findByRole("button", { name: "Disconnect relay" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Replace printer" })).toBeTruthy();
+  });
+});

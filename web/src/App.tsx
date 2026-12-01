@@ -40,7 +40,7 @@ import { AuthHeading } from "./AuthHeading";
 import { clearLegacyBrowserCredentials, finishDashboardAuthorization, type Account } from "./auth";
 import { HostedAccountDeletionPage, HostedAccountFlow, hostedAccountPaths } from "./HostedAccounts";
 import { HostedAdmin, hostedAdminPath } from "./HostedAdmin";
-import { HostedSetup } from "./HostedSetup";
+import { HostedPrinterPrompt, HostedSetup } from "./HostedSetup";
 import { DevicePairing } from "./DevicePairing";
 import "@fontsource/quicksand/latin-700.css";
 import "./style.css";
@@ -81,7 +81,7 @@ export function App() {
   const [page, setPage] = useState<Page>("overview");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [rules, setRules] = useState<Rule[]>([]);
-  const [ams, setAms] = useState("0");
+  const [selectedAms, setAms] = useState("0");
   const [connectionError, setConnectionError] = useState("");
   const [rulesError, setRulesError] = useState("");
   const [rulesSynced, setRulesSynced] = useState<number | null>(null);
@@ -202,14 +202,20 @@ export function App() {
     const t = setInterval(load, 5000);
     document.addEventListener("visibilitychange", load);
     window.addEventListener("focus", load);
+    window.addEventListener("airkeep:relay-changed", load);
     return () => {
       active = false;
       clearInterval(t);
       document.removeEventListener("visibilitychange", load);
       window.removeEventListener("focus", load);
+      window.removeEventListener("airkeep:relay-changed", load);
     };
   }, [session?.authenticated, session?.account?.id, session?.account?.role, publicAccountFlow, accountDeletion]);
   const enabledAlerts = rules.filter((rule) => rule.enabled).length;
+  const observedUnits = [...new Set(snapshot?.readings.map((value) => value.amsID))].sort();
+  const ams = session?.hosted && observedUnits.length > 0 && !observedUnits.includes(selectedAms)
+    ? observedUnits[0]
+    : selectedAms;
   const reading = snapshot?.readings.find((r) => r.amsID === ams);
   const stale =
     !reading || tick - reading.observedAt > (snapshot?.staleAfter || 90);
@@ -226,7 +232,8 @@ export function App() {
   };
   useEffect(() => {
     const sync = () => {
-      const value = (location.hash.slice(1) || (location.pathname === "/account" ? "password" : "")) as Page;
+      const accountLanding = location.pathname === "/account" || (session?.hosted && location.pathname === "/setup");
+      const value = (location.hash.slice(1) || (accountLanding ? "password" : "")) as Page;
       if (value === "password" || value === "accounts" || [...userPages, ...adminPages].some((p) => p[0] === value)) {
         setPage(value);
         setMode(value === "accounts" || adminPages.some((p) => p[0] === value) ? "admin" : "user");
@@ -235,7 +242,7 @@ export function App() {
     sync();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
-  }, []);
+  }, [session?.hosted]);
   const oauth = session?.mode === "oauth";
   const canAdmin = !!session?.authenticated && (session.hosted
     ? session.account?.role === "admin"
@@ -244,6 +251,8 @@ export function App() {
   const cloudAdmin = session?.hosted && effectiveMode === "admin";
   const adminPage = adminPages.some(([key]) => key === page);
   const effectivePage = !canAdmin && (adminPage || page === "accounts") ? "overview" : page;
+  const hostedAccount = session?.hosted && effectivePage === "password";
+  const noHostedReadings = session?.hosted && observedUnits.length === 0;
   if (publicAccountFlow) return <HostedAccountFlow publicSignup={session?.public_signup} />;
   if (!session?.authenticated && oauth)
     return <AccountLogin configured={session.configured} error={sessionError} oidcLabel={session.oidc_label}
@@ -336,14 +345,18 @@ export function App() {
       </aside>
       <main>
         <header className="topbar">
-          {cloudAdmin ? <div className="topbar-left"><span>Cloud administration</span></div> : <div className="topbar-left">
+          {cloudAdmin ? <div className="topbar-left"><span>Cloud administration</span></div>
+            : hostedAccount || noHostedReadings ? <div className="topbar-left">
+              {hostedAccount && <h1 className="topbar-title">My account</h1>}
+              {effectivePage === "overview" && <h1 className="topbar-title">Overview</h1>}
+            </div> : <div className="topbar-left">
             <div className="ams-select">
               <select
                 aria-label="AMS"
                 value={ams}
                 onChange={(e) => setAms(e.target.value)}
               >
-                {units.map((id) => (
+                {(session.hosted ? observedUnits : units).map((id) => (
                   <option key={id} value={id}>
                     {amsName(id)}
                   </option>
@@ -389,18 +402,22 @@ export function App() {
             {connectionError}
           </p>
         )}
-        {session.hosted && effectivePage === "overview" && <HostedSetup />}
         {cloudAdmin ? (
           <HostedAdmin directory={effectivePage === "accounts"}>
             {(accountId) => <Admin key={JSON.stringify([effectivePage, accountId])}
               page={effectivePage} hostedAccountId={accountId} />}
           </HostedAdmin>
         ) : oauth && (effectivePage === "password" || effectivePage === "accounts") ? (
-          <AccountSettings key={effectivePage} admin={effectivePage === "accounts"} signedOut={loggedOut}
-            oidcLabel={session.oidc_label} localPassword={session.account?.local_password} hosted={session.hosted} />
+          <>
+            {hostedAccount && <HostedSetup />}
+            <AccountSettings key={effectivePage} admin={effectivePage === "accounts"} signedOut={loggedOut}
+              oidcLabel={session.oidc_label} localPassword={session.account?.local_password} hosted={session.hosted} />
+          </>
         ) : effectiveMode === "user" ? (
           <>
-            {effectivePage === "overview" && (
+            {effectivePage === "overview" && (noHostedReadings ? (
+              <HostedPrinterPrompt openAccount={() => go("password")} />
+            ) : (
               <>
                 <section className="hero">
                   <h1 className="eyebrow">Relative humidity</h1>
@@ -440,7 +457,7 @@ export function App() {
                   </span>
                 </button>
               </>
-            )}
+            ))}
             {effectivePage === "history" && (
               <>
                 <div className="page-heading">
