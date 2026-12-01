@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/containers.yml'
+      - '.github/workflows/release.yml'
       - '.dockerignore'
       - '.bumpversion.toml'
       - 'apple/project.yml'
@@ -170,3 +171,23 @@ jobs:
           cache-to: type=gha,scope=${{ matrix.image }},mode=max
           provenance: mode=max
           sbom: true
+
+  release:
+    needs: publish
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write
+      packages: read
+      actions: write
+      id-token: write
+      attestations: write
+    with:
+      build_number: ${{ format('{0}', github.run_number) }}
+    secrets:
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
+      APPLE_DEVELOPER_ID_CERTIFICATE_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_BASE64 }}
+      APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+      APPLE_DEVELOPER_ID_PROFILES_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_PROFILES_BASE64 }}
