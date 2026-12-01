@@ -1,6 +1,6 @@
 [project]
 name = "airkeep"
-version = "0.5.4"
+version = "0.5.5"
 description = "Send Bambu AMS readings to your Airkeep dashboard"
 readme = "README.md"
 requires-python = ">=3.14"

@@ -4,7 +4,7 @@ requires-python = ">=3.14"
 
 [[package]]
 name = "airkeep"
-version = "0.5.4"
+version = "0.5.5"
 source = { directory = "../agent" }
 dependencies = [
     { name = "httpx" },
@@ -24,7 +24,7 @@ dev = [{ name = "pytest", specifier = ">=8.4" }]
 
 [[package]]
 name = "airkeep-relay"
-version = "0.5.4"
+version = "0.5.5"
 source = { virtual = "." }
 dependencies = [
     { name = "airkeep" },
