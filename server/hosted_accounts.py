@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import html
 import re
+import secrets
 import time
 from urllib.parse import quote, urlencode
 
@@ -17,6 +18,9 @@ from accounts import DAY, PASSWORD, PASSWORD_WORK, Principal, VerificationCode, 
 
 EMAIL = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}")
 GENERIC = {'message': 'If this email address can receive an Airkeep link, check your inbox shortly.'}
+SIGNUP_CODE_TTL = 600
+SIGNUP_CODE_ATTEMPTS = 5
+SIGNUP_CODE_ERROR = 'This code is incorrect, expired, or already used. Check the code or request a new one.'
 TWILIO_EMAIL = 'https://comms.twilio.com/v1/Emails'
 
 
@@ -35,6 +39,17 @@ class EmailAddress(BaseModel):
 
 class CompleteLink(BaseModel):
     token: str = Field(min_length=32, max_length=128)
+    password: str = Field(min_length=12, max_length=1024)
+
+
+class SignupCodeRequest(EmailAddress):
+    challenge: str | None = Field(default=None, min_length=32, max_length=128)
+    transaction: str | None = Field(default=None, min_length=32, max_length=128)
+
+
+class CompleteSignupCode(BaseModel):
+    challenge: str = Field(min_length=32, max_length=128)
+    code: str = Field(pattern=r'^[0-9]{6}$')
     password: str = Field(min_length=12, max_length=1024)
 
 
@@ -136,9 +151,109 @@ class HostedAccounts:
             (hash,kind,email,account_id,account_version,created,expires) VALUES(?,?,?,?,?,?,?)''',
             (link_hash, kind, email, account['id'] if account else None,
              account['version'] if account else None, now, expires))
+        self.queue_email(db, link_hash, token, now)
+
+    def queue_email(self, db, link_hash, token, now):
         db.execute('''INSERT INTO hosted_email_outbox
             (id,link_hash,sealed_secret,next_attempt,created,updated) VALUES(?,?,?,?,?,?)''',
             (random_token(), link_hash, self.cipher.encrypt(token.encode()).decode(), now, now, now))
+
+    def signup_code_hash(self, challenge_hash, code):
+        return hmac.new(self.oauth.key.encode(), f'signup-code:{challenge_hash}:{code}'.encode(),
+                        hashlib.sha256).hexdigest()
+
+    def request_signup_code(self, body, request):
+        self.oauth.same_origin(request)
+        email = canonical_email(body.email)
+        challenge = body.challenge or random_token()
+        if not self.configured or not self.signup_open:
+            return {'challenge': challenge}
+        now = time.time()
+        address = request.client.host if request.client else ''
+        transaction = digest(body.transaction) if body.transaction else None
+        lock = ' FOR UPDATE' if getattr(self.store, 'hosted', False) else ''
+        with self.store.transaction() as db:
+            if not self.allow_email(db, email, address, now):
+                return {'challenge': challenge}
+            if db.execute('SELECT 1 FROM accounts WHERE username=?', (email,)).fetchone():
+                return {'challenge': challenge}
+            if body.challenge:
+                previous = db.execute('SELECT * FROM hosted_account_links WHERE signup_challenge=?' + lock,
+                                      (digest(challenge),)).fetchone()
+                if previous and previous['email'] == email and previous['signup_transaction'] == transaction:
+                    db.execute('''UPDATE hosted_email_outbox SET sealed_secret=NULL,state='canceled',
+                        lease=NULL,lease_until=0 WHERE link_hash=?''', (previous['hash'],))
+                    db.execute('DELETE FROM hosted_account_links WHERE hash=?', (previous['hash'],))
+                else:
+                    challenge = random_token()
+            challenge_hash = digest(challenge)
+            code = f'{secrets.randbelow(1_000_000):06d}'
+            # A worker on the previous version can still deliver a valid verification link.
+            token = random_token() + code
+            link_hash = digest(token)
+            db.execute('''INSERT INTO hosted_account_links
+                (hash,kind,email,created,expires,signup_challenge,signup_code_hash,signup_transaction)
+                VALUES(?,'signup',?,?,?,?,?,?)''',
+                (link_hash, email, now, now + SIGNUP_CODE_TTL, challenge_hash,
+                 self.signup_code_hash(challenge_hash, code), transaction))
+            self.queue_email(db, link_hash, token, now)
+        return {'challenge': challenge}
+
+    def insert_signup_account(self, db, email, password_hash, error):
+        account_id = random_token()
+        created = db.execute("""INSERT INTO accounts(id,username,hash,role) VALUES(?,?,?,'member')
+            ON CONFLICT(username) DO NOTHING RETURNING id,version""", (account_id, email, password_hash)).fetchone()
+        if not created:
+            raise HTTPException(400, error)
+        return created
+
+    def clear_signup_links(self, db, email):
+        db.execute('''UPDATE hosted_email_outbox SET sealed_secret=NULL,state='canceled',lease=NULL,lease_until=0
+            WHERE link_hash IN (SELECT hash FROM hosted_account_links WHERE email=?)''', (email,))
+        db.execute('DELETE FROM hosted_account_links WHERE email=?', (email,))
+
+    def complete_signup_code(self, body, request):
+        self.oauth.same_origin(request)
+        challenge_hash = digest(body.challenge)
+        candidate_hash = self.signup_code_hash(challenge_hash, body.code)
+        now = time.time()
+        address = request.client.host if request.client else ''
+        lock = ' FOR UPDATE' if getattr(self.store, 'hosted', False) else ''
+        verified = None
+        with self.store.transaction() as db:
+            allowed = limited(db, self.oauth.key, 'signup-code-ip', address, 30, 300, now)
+            if allowed:
+                row = db.execute('''SELECT * FROM hosted_account_links
+                    WHERE signup_challenge=? AND expires>? AND signup_attempts<?''' + lock,
+                    (challenge_hash, now, SIGNUP_CODE_ATTEMPTS)).fetchone()
+                if row:
+                    if hmac.compare_digest(row['signup_code_hash'], candidate_hash):
+                        verified = row
+                    else:
+                        db.execute('UPDATE hosted_account_links SET signup_attempts=signup_attempts+1 WHERE hash=?',
+                                   (row['hash'],))
+        if not allowed:
+            raise HTTPException(429, 'Please wait before trying again.', headers={'Retry-After': '300'})
+        if not verified:
+            raise HTTPException(400, SIGNUP_CODE_ERROR)
+        with PASSWORD_WORK:
+            password_hash = PASSWORD.hash(body.password)
+        with self.store.transaction() as db:
+            # Take the unique username before locking any challenge in the account-creation transaction.
+            account = self.insert_signup_account(db, verified['email'], password_hash, SIGNUP_CODE_ERROR)
+            current = db.execute('''SELECT * FROM hosted_account_links
+                WHERE hash=? AND expires>? AND signup_attempts<?''' + lock,
+                (verified['hash'], time.time(), SIGNUP_CODE_ATTEMPTS)).fetchone()
+            if not current:
+                raise HTTPException(400, SIGNUP_CODE_ERROR)
+            self.clear_signup_links(db, current['email'])
+            if current['signup_transaction']:
+                transaction = db.execute("""SELECT * FROM oauth_requests
+                    WHERE id=? AND client IN ('apple-ios','apple-mac') AND code IS NULL AND expires>?""",
+                    (current['signup_transaction'], time.time())).fetchone()
+                if transaction:
+                    return {'redirect': self.oauth.complete(db, transaction, account['id'], account['version'])}
+        return {'message': 'Your password is set. Sign in to Airkeep.'}
 
     def complete(self, body, request, kind):
         self.oauth.same_origin(request)
@@ -161,15 +276,9 @@ class HostedAccounts:
             if not current:
                 raise HTTPException(400, 'This link has expired or has already been used. Request a fresh link.')
             if kind == 'signup':
-                account_id = random_token()
-                created = db.execute("""INSERT INTO accounts(id,username,hash,role) VALUES(?,?,?,'member')
-                    ON CONFLICT(username) DO NOTHING RETURNING id""",
-                    (account_id, current['email'], password_hash)).fetchone()
-                if not created:
-                    raise HTTPException(400, 'This link has expired or has already been used. Request a fresh link.')
-                db.execute('''UPDATE hosted_email_outbox SET sealed_secret=NULL,state='canceled',lease=NULL,lease_until=0
-                    WHERE link_hash IN (SELECT hash FROM hosted_account_links WHERE email=?)''', (current['email'],))
-                db.execute('DELETE FROM hosted_account_links WHERE email=?', (current['email'],))
+                self.insert_signup_account(db, current['email'], password_hash,
+                                           'This link has expired or has already been used. Request a fresh link.')
+                self.clear_signup_links(db, current['email'])
             else:
                 if not account or account['disabled'] or account['version'] != current['account_version']:
                     raise HTTPException(400, 'This link has expired or has already been used. Request a fresh link.')
@@ -221,7 +330,7 @@ class HostedAccounts:
             if not enabled:
                 return None
             suffix = ' FOR UPDATE OF o SKIP LOCKED' if getattr(self.store, 'hosted', False) else ''
-            row = db.execute('''SELECT o.*,l.email,l.kind,l.expires FROM hosted_email_outbox o
+            row = db.execute('''SELECT o.*,l.email,l.kind,l.expires,l.signup_challenge FROM hosted_email_outbox o
                 LEFT JOIN hosted_account_links l ON l.hash=o.link_hash
                 WHERE o.state IN ('pending','accepted') AND o.next_attempt<=? AND o.lease_until<=?
                 ORDER BY o.next_attempt,o.id LIMIT 1''' + suffix, (now, now)).fetchone()
@@ -258,13 +367,21 @@ class HostedAccounts:
                     await run_in_threadpool(self.finish_attempt, row, state='expired')
                     return
                 token = self.cipher.decrypt(row['sealed_secret'].encode(), ttl=3600).decode()
-                path = '/signup/complete' if row['kind'] == 'signup' else '/reset-password'
-                link = self.origin + path + '#' + urlencode({'token': token})
-                subject = 'Verify your Airkeep email' if row['kind'] == 'signup' else 'Reset your Airkeep password'
-                text = f'{subject}\n\nOpen this link to set your password. The link expires shortly and works once.\n\n{link}\n\nIf you did not request this, you can ignore this email.'
+                if row['signup_challenge'] is not None:
+                    code = token[-6:]
+                    subject = 'Your Airkeep verification code'
+                    instructions = 'Enter this code in Airkeep to verify your email. It expires in 10 minutes and works once.'
+                    text = f'{subject}: {code}\n\n{instructions}\n\nIf you did not request this, you can ignore this email.'
+                    content_html = f'<p>{html.escape(subject)}: <strong>{code}</strong></p><p>{instructions}</p><p>If you did not request this, you can ignore this email.</p>'
+                else:
+                    path = '/signup/complete' if row['kind'] == 'signup' else '/reset-password'
+                    link = self.origin + path + '#' + urlencode({'token': token})
+                    subject = 'Verify your Airkeep email' if row['kind'] == 'signup' else 'Reset your Airkeep password'
+                    text = f'{subject}\n\nOpen this link to set your password. The link expires shortly and works once.\n\n{link}\n\nIf you did not request this, you can ignore this email.'
+                    content_html = f'<p>{html.escape(subject)}</p><p><a href="{html.escape(link, quote=True)}">Set your password</a></p><p>This link expires shortly and works once. If you did not request this, you can ignore this email.</p>'
                 payload = {'from': {'address': self.settings.email_from, 'name': self.settings.email_from_name},
                            'to': [{'address': row['email']}], 'content': {'subject': subject, 'text': text,
-                           'html': f'<p>{html.escape(subject)}</p><p><a href="{html.escape(link, quote=True)}">Set your password</a></p><p>This link expires shortly and works once. If you did not request this, you can ignore this email.</p>'}}
+                           'html': content_html}}
                 response = await client.post(TWILIO_EMAIL, auth=auth, json=payload)
                 if response.status_code == 202:
                     operation = response.json().get('operationId')
@@ -310,6 +427,14 @@ def install_hosted_accounts(app, oauth, settings, principal):
     @app.post('/auth/signup/resend')
     def signup(body: EmailAddress, request: Request):
         return service.request_link(body, request, 'signup')
+
+    @app.post('/auth/signup/code')
+    def signup_code(body: SignupCodeRequest, request: Request):
+        return service.request_signup_code(body, request)
+
+    @app.post('/auth/signup/code/complete')
+    def complete_signup_code(body: CompleteSignupCode, request: Request):
+        return service.complete_signup_code(body, request)
 
     @app.post('/auth/password/forgot')
     def forgot(body: EmailAddress, request: Request):

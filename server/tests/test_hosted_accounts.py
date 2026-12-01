@@ -1,15 +1,22 @@
 """Account-link and outbox regressions using a local DB and mocked Twilio HTTP."""
+import base64
 from contextlib import nullcontext
+import hashlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 from cryptography.fernet import Fernet
 from fastapi import HTTPException, Response
 import httpx
 import pytest
 
-from accounts import OAuth, PASSWORD, revoke_user
-from hosted_accounts import CompleteLink, DeleteAccount, EmailAddress, EmailSettings, HostedAccounts, login_limit
+from accounts import Authorization, NATIVE_CALLBACK, OAuth, PASSWORD, revoke_user
+from hosted_accounts import (
+    CompleteLink, CompleteSignupCode, DeleteAccount, EmailAddress, EmailSettings, HostedAccounts,
+    SignupCodeRequest, login_limit,
+)
 from storage import Store
 
 ORIGIN = 'https://airkeep.example.test'
@@ -22,7 +29,8 @@ def hosted(tmp_path):
     settings = SimpleNamespace(web_origin=ORIGIN, jwt_signing_key='k'*64,
                                web_secure_cookies=True, public_signup=True)
     oauth = OAuth(store, settings)
-    store.db.executescript((Path(__file__).parents[1] / 'migrations/002_hosted_accounts.sql').read_text())
+    for migration in ('002_hosted_accounts.sql', '007_hosted_signup_codes.sql'):
+        store.db.executescript((Path(__file__).parents[1] / 'migrations' / migration).read_text())
     store.db.execute('CREATE TABLE oauth_device_requests(owner TEXT)')
     store.db.execute('CREATE TABLE account_deletions(account_id TEXT PRIMARY KEY,deleted_at REAL)')
     store.tenant = lambda user: nullcontext()
@@ -61,6 +69,93 @@ def test_signup_verifies_before_account_exists_and_consumes_link(hosted):
     with pytest.raises(HTTPException):
         service.complete(CompleteLink(token=token, password=PASSWORD_TEXT), request, 'signup')
     assert service.request_link(EmailAddress(email='alice@example.test'), request, 'signup') == generic
+
+
+def test_signup_code_limits_guesses_rotates_on_resend_and_is_single_use(hosted, monkeypatch):
+    service, request = hosted
+    codes = iter((720851, 9017))
+    monkeypatch.setattr('hosted_accounts.secrets.randbelow', lambda _: next(codes))
+    body = SignupCodeRequest(email=' Alice@Example.Test ')
+    challenge = service.request_signup_code(body, request)['challenge']
+    first = CompleteSignupCode(challenge=challenge, code=token_for(service)[-6:], password=PASSWORD_TEXT)
+    assert not service.store.rows('SELECT * FROM accounts')
+    assert service.store.rows('SELECT expires-created FROM hosted_account_links')[0][0] == 600
+    for _ in range(5):
+        with pytest.raises(HTTPException, match='incorrect'):
+            service.complete_signup_code(first.model_copy(update={'code': '999999'}), request)
+    with pytest.raises(HTTPException, match='incorrect'):
+        service.complete_signup_code(first, request)
+    assert service.request_signup_code(body.model_copy(update={'challenge': challenge}), request)['challenge'] == challenge
+    assert len(service.store.rows('SELECT * FROM hosted_account_links')) == 1
+    assert len(service.store.rows("SELECT * FROM hosted_email_outbox WHERE state='canceled' AND sealed_secret IS NULL")) == 1
+    with pytest.raises(HTTPException, match='incorrect'):
+        service.complete_signup_code(first, request)
+    second = first.model_copy(update={'code': '009017'})
+    service.complete_signup_code(second, request)
+    account = service.store.rows('SELECT * FROM accounts')[0]
+    assert account['username'] == 'alice@example.test' and PASSWORD.verify(account['hash'], PASSWORD_TEXT)
+    assert not service.store.rows('SELECT * FROM hosted_account_links')
+    with pytest.raises(HTTPException, match='incorrect'):
+        service.complete_signup_code(second, request)
+    assert 'challenge' in service.request_signup_code(body, request)
+    assert not service.store.rows('SELECT * FROM hosted_account_links')
+
+
+@pytest.mark.parametrize(('client', 'expired'), (('apple-ios', False), ('apple-mac', False), ('apple-ios', True)))
+def test_signup_code_continues_the_original_native_pkce_session(hosted, client, expired):
+    service, request = hosted
+    verifier = 'v' * 43
+    state = 's' * 43
+    pkce = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+    transaction = service.oauth.begin(Authorization(
+        client_id=client, redirect_uri=NATIVE_CALLBACK, response_type='code', state=state,
+        code_challenge=pkce, code_challenge_method='S256', installation_id='device-installation',
+    ))
+    challenge = service.request_signup_code(
+        SignupCodeRequest(email='new@example.test', transaction=transaction), request,
+    )['challenge']
+    if expired:
+        service.store.execute('UPDATE oauth_requests SET expires=0')
+    result = service.complete_signup_code(CompleteSignupCode(
+        challenge=challenge, code=token_for(service)[-6:], password=PASSWORD_TEXT,
+    ), request)
+    if expired:
+        assert 'redirect' not in result
+        assert service.store.rows('SELECT username FROM accounts')[0]['username'] == 'new@example.test'
+        return
+    callback = urlsplit(result['redirect'])
+    assert callback._replace(query='').geturl() == NATIVE_CALLBACK
+    fields = parse_qs(callback.query)
+    assert fields['state'] == [state]
+    signed_in = service.oauth.exchange(dict(client_id=client, grant_type='authorization_code',
+        code=fields['code'][0], redirect_uri=NATIVE_CALLBACK, code_verifier=verifier))
+    assert signed_in and signed_in['access_token']
+
+
+@pytest.mark.asyncio
+async def test_signup_email_sends_the_code_without_a_link_and_rejects_expired_codes(hosted):
+    service, request = hosted
+    challenge = service.request_signup_code(SignupCodeRequest(email='new@example.test'), request)['challenge']
+    token = token_for(service)
+
+    def deliver(request):
+        content = json.loads(request.content)['content']
+        assert token[-6:] in content['text'] and token[-6:] in content['html']
+        assert token not in content['text'] and 'href=' not in content['html']
+        return httpx.Response(202, json={'operationId': 'signup_test'})
+
+    service.client = httpx.AsyncClient(transport=httpx.MockTransport(deliver))
+    try:
+        await service.tick()
+        assert service.store.rows('SELECT sealed_secret FROM hosted_email_outbox')[0]['sealed_secret'] is None
+    finally:
+        await service.close()
+    service.store.execute('UPDATE hosted_account_links SET expires=0')
+    with pytest.raises(HTTPException, match='expired'):
+        service.complete_signup_code(CompleteSignupCode(
+            challenge=challenge, code=token[-6:], password=PASSWORD_TEXT,
+        ), request)
+    assert not service.store.rows('SELECT * FROM accounts')
 
 
 def test_reset_revokes_grants_and_other_reset_links(hosted):

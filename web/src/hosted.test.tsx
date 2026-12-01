@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { api } from "./api";
+import { AccountLogin } from "./AccountAuth";
 import { App } from "./App";
 import { HostedAccountFlow } from "./HostedAccounts";
 vi.mock("./api", async () => ({ ...(await vi.importActual("./api")), api: vi.fn() }));
@@ -35,6 +36,40 @@ describe("hosted account links", () => {
     render(<HostedAccountFlow />);
     expect(screen.getByRole("link", { name: "Request a fresh email link" }).getAttribute("href")).toBe("/forgot-password");
     expect(screen.queryByRole("button", { name: "Set password" })).toBeNull();
+  });
+});
+
+it("keeps Hosted signup in the native sign-in window and offers email code autofill", async () => {
+  const transaction = "t".repeat(43);
+  const challenge = "c".repeat(43);
+  history.replaceState(null, "", "/connect?transaction=" + transaction);
+  request.mockImplementation(async (path) => {
+    if (path === "/auth/session") return { hosted: true, public_signup: true };
+    if (path === "/auth/signup/code") return { challenge };
+    return {};
+  });
+  render(<AccountLogin native />);
+  fireEvent.click(await screen.findByRole("button", { name: "Create an account" }));
+  fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "test@example.com" } });
+  fireEvent.click(screen.getByRole("button", { name: "Email verification code" }));
+  const code = await screen.findByLabelText("Email verification code");
+  expect(location.pathname).toBe("/connect");
+  expect(code.getAttribute("autocomplete")).toBe("one-time-code");
+  expect(request).toHaveBeenCalledWith("/auth/signup/code", {
+    method: "POST", body: JSON.stringify({ email: "test@example.com", transaction }),
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Resend code" }));
+  expect(request).toHaveBeenCalledWith("/auth/signup/code", {
+    method: "POST", body: JSON.stringify({ email: "test@example.com", challenge, transaction }),
+  });
+  await screen.findByRole("button", { name: "Verify and create account" });
+  fireEvent.change(code, { target: { value: "012345" } });
+  fireEvent.change(screen.getByLabelText("New password"), { target: { value: "a long signup password" } });
+  fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "a long signup password" } });
+  fireEvent.click(screen.getByRole("button", { name: "Verify and create account" }));
+  await screen.findByRole("heading", { name: "Your account is ready" });
+  expect(request).toHaveBeenCalledWith("/auth/signup/code/complete", {
+    method: "POST", body: JSON.stringify({ challenge, code: "012345", password: "a long signup password" }),
   });
 });
 

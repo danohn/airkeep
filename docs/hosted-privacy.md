@@ -4,7 +4,7 @@ Use this data inventory to prepare the public privacy notice and the App Store p
 
 | Data | Purpose and handling |
 | --- | --- |
-| Email address and account identifier | Sign in, verify account ownership and reset passwords. Airkeep stores an Argon2id password hash. Twilio Email receives the recipient address and the one-time account link for delivery. |
+| Email address and account identifier | Sign in, verify account ownership and reset passwords. Airkeep stores an Argon2id password hash. Twilio Email receives the recipient address and the one-time verification code or account link for delivery. |
 | AMS humidity, temperature, index and observation time | Show readings and history and evaluate humidity alerts. Readings belong to the enrolled account and printer source. The LAN agent keeps the printer IP, serial, LAN access code and raw MQTT reports on the user's network. |
 | Installation identifiers and notification tokens | Manage app and display connections and deliver opted-in alerts, Live Activity updates and Watch widget refresh hints via Apple Push Notification service. Hosted humidity notification text is generic. |
 | Account and device security metadata | Verify optional sign-in methods, enforce rate limits, expire or revoke device sessions, and troubleshoot delivery. Airkeep stores passkey public keys, encrypted authenticator secrets, and hashed recovery codes. Hosted email and login limits use keyed hashes of the relevant address or IP. |

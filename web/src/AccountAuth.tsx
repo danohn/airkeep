@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { Key } from "@phosphor-icons/react";
 import { startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
 import { api } from "./api";
 import { dashboardAuthorization, type Account } from "./auth";
+import { AuthHeading } from "./AuthHeading";
 import { SecuritySettings, VerificationCodeField, canUsePasskeys, type SecurityMethods } from "./AccountSecurity";
 import { OIDCSettings } from "./OIDCSettings";
-import { DeleteHostedAccount } from "./HostedAccounts";
+import { DeleteHostedAccount, HostedSignup } from "./HostedAccounts";
 
 export async function beginDashboardSignIn() {
   const fields = await dashboardAuthorization();
@@ -38,6 +40,7 @@ export function AccountLogin({ native = false, invite = false, configured = true
   const [provider, setProvider] = useState("");
   const [hostedMode, setHostedMode] = useState(hosted);
   const [signupOpen, setSignupOpen] = useState(publicSignup);
+  const [creatingAccount, setCreatingAccount] = useState(false);
   const [passkeys, setPasskeys] = useState(false);
   const [message, setMessage] = useState(() => new URLSearchParams(location.search).get("sso_error") ?? "");
   const [busy, setBusy] = useState(false);
@@ -99,7 +102,21 @@ export function AccountLogin({ native = false, invite = false, configured = true
       setBusy(false);
     }
   }
-  return <div className="login"><form onSubmit={async (event) => {
+  if (creatingAccount) {
+    return <HostedSignup initialEmail={username} transaction={transaction || undefined}
+      onRedirect={redirectToCallback} onBack={() => setCreatingAccount(false)} />;
+  }
+  const signInTitle = needsCode ? "Verify your sign-in" : invite ? "Airkeep invitation" : native ? "Connect to Airkeep" : "Sign in";
+  const description = needsCode
+    ? (useRecovery ? "Enter one of your saved recovery codes." : "Enter the six-digit code from your authenticator app.")
+    : invite ? "Use single sign-on to accept your invitation."
+    : change ? "Choose your own password."
+    : hostedMode ? "Use your Airkeep account to view your AMS." : "Enter the credentials for your Airkeep server.";
+  const hasCredentials = configured && !invite;
+  const showPasskey = hasCredentials && !change && !needsCode && (passkeysAvailable || passkeys) && canUsePasskeys();
+  const showOIDC = (oidcLabel || provider) && !change && !needsCode && (!invite || invitation);
+  const showAccountLinks = hostedMode && !invite && !needsCode;
+  return <main className="auth"><form className="auth-card" onSubmit={async (event) => {
     event.preventDefault();
     setBusy(true);
     setMessage("");
@@ -127,14 +144,39 @@ export function AccountLogin({ native = false, invite = false, configured = true
       setBusy(false);
     }
   }}>
-    <img src="/brand/mark.svg" alt="" />
-    <h1>{needsCode ? "Verify your sign-in" : invite ? "Airkeep invitation" : native ? "Connect to Airkeep" : "Airkeep"}</h1>
-    <p>{needsCode ? (useRecovery ? "Enter one of your saved recovery codes." : "Enter the six-digit code from your authenticator app.") : invite ? "Use single sign-on to accept your invitation." : change ? "Choose your own password." : hostedMode ? "Sign in to your Airkeep account." : "Sign in to your relay."}</p>
-    {invite ? <a href="/">Go to Airkeep sign-in</a> : configured ? <>
+    <AuthHeading title={signInTitle}>{description}</AuthHeading>
+    {hasCredentials ? <div className="auth-fields">
       {needsCode ? <>
         <VerificationCodeField key={String(useRecovery)} id="sign-in-code" value={verificationCode} onChange={setVerificationCode}
           label={useRecovery ? "Recovery code" : "Authenticator code"} digits={!useRecovery} autoFocus />
-        <button className="primary" disabled={busy}>Verify and sign in</button>
+      </> : <>
+        <label htmlFor="username">{hostedMode ? "Email address" : "Username"}</label>
+        <input id="username" type={hostedMode ? "email" : "text"} maxLength={hostedMode ? 254 : 64} autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
+        <label htmlFor="password">{change ? "Temporary password" : "Password"}</label>
+        <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        {change && <>
+          <label htmlFor="new-password">New password</label>
+          <input id="new-password" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+        </>}
+      </>}
+    </div> : !invite && <div className="notice">Set up an administrator on your relay to get started.</div>}
+    {(hasCredentials || showOIDC) && <div className="auth-actions">
+      {hasCredentials && <button className="primary" disabled={busy}>
+        {needsCode ? "Verify and sign in" : change ? "Save password and sign in" : "Sign in"}
+      </button>}
+      {showPasskey && <button type="button" className="auth-secondary" disabled={busy} onClick={() => void signInWithPasskey()}>
+        <Key size={18} aria-hidden="true" /> Sign in with a passkey
+      </button>}
+      {showOIDC && <button type="button" className={hasCredentials ? "auth-secondary" : "primary"}
+        disabled={busy} onClick={() => void signInWithOIDC()}>
+        Sign in with {oidcLabel || provider}
+      </button>}
+    </div>}
+    {invite && !invitation && <p>Open the original invitation link to try again.</p>}
+    {(message || error) && <p className="error" role="alert">{message || error}</p>}
+    {(needsCode || invite || showAccountLinks) && <div className="auth-links">
+      {invite && <a href="/">Go to Airkeep sign-in</a>}
+      {needsCode && <>
         <button type="button" disabled={busy} onClick={() => {
           setUseRecovery(!useRecovery);
           setVerificationCode("");
@@ -150,28 +192,15 @@ export function AccountLogin({ native = false, invite = false, configured = true
           setMessage("");
           if (!native) setTransaction("");
         }}>Back to sign-in</button>
-      </> : <>
-        <label htmlFor="username">{hostedMode ? "Email address" : "Username"}</label>
-        <input id="username" type={hostedMode ? "email" : "text"} maxLength={hostedMode ? 254 : 64} autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
-        <label htmlFor="password">{change ? "Temporary password" : "Password"}</label>
-        <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        {change && <>
-          <label htmlFor="new-password">New password</label>
-          <input id="new-password" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
-        </>}
-        <button className="primary" disabled={busy}>{change ? "Save password and sign in" : "Sign in"}</button>
-        {!change && (passkeysAvailable || passkeys) && canUsePasskeys() &&
-          <button type="button" disabled={busy} onClick={() => void signInWithPasskey()}>Sign in with a passkey</button>}
       </>}
-    </> : <div className="notice">Set up an administrator on your relay to get started.</div>}
-    {(oidcLabel || provider) && !change && !needsCode && (!invite || invitation) &&
-      <button type="button" disabled={busy} onClick={() => void signInWithOIDC()}>
-        Sign in with {oidcLabel || provider}
-      </button>}
-    {hostedMode && !invite && !needsCode && <>{signupOpen && <a href="/signup">Create an account</a>}<a href="/forgot-password">Forgot password?</a></>}
-    {invite && !invitation && <p>Open the original invitation link to try again.</p>}
-    {(message || error) && <p className="error" role="alert">{message || error}</p>}
-  </form></div>;
+      {showAccountLinks && <>
+        {signupOpen && (native
+          ? <button type="button" disabled={busy} onClick={() => setCreatingAccount(true)}>Create an account</button>
+          : <a href="/signup">Create an account</a>)}
+        <a href="/forgot-password">Forgot password?</a>
+      </>}
+    </div>}
+  </form></main>;
 }
 
 type Connection = { id: string; client: string; expires: number; current: boolean; display_suffix?: string };
